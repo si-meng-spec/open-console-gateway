@@ -2,6 +2,12 @@
 
 Open Console Gateway is a local multi-Plan console: Rust workspace, Vue 3 dashboard, and Tauri desktop Host. Treat current code as authoritative. Preserve unrelated changes.
 
+## Fork context and working style
+
+- This checkout is the independent fork at `https://github.com/si-meng-spec/open-console-gateway`; the upstream at `https://github.com/klarkxy/open-console-gateway` is archived and read-only. `origin` is the fork; `upstream` is fetch-only and its push URL is disabled.
+- This fork is intentionally vibe-coded: AI agents implement changes from natural-language prompts in rapid iterations. Prefer small, verifiable changes, use checks that can expose failures, and still treat the boundaries below as non-negotiable.
+- Upstream releases, issues, guides, and community links describe the original project; do not imply upstream endorsement of fork changes.
+
 ## Boundaries that affect changes
 
 - The dashboard uses HTTP `/dashboard/api/v4`; mutations use CAS. `/dashboard/api/v3` is a 410 tombstone. Contract changes belong in `schema/dashboard-api-v4.schema.json` and generated types. There is no V2 or V3 REST surface and no Tauri `invoke` commands; do not add either.

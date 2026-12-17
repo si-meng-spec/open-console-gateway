@@ -2,12 +2,18 @@
 
 # Open Console Gateway
 
+> **独立 fork 声明。** 本仓库由 [si-meng-spec/open-console-gateway](https://github.com/si-meng-spec/open-console-gateway) 独立维护，
+> 由已归档的原项目 [klarkxy/open-console-gateway](https://github.com/klarkxy/open-console-gateway)。
+> 它不是原项目，与原项目及作者没有隶属或背书关系。下文指向原项目下载、架构图展厅、issue、贡献者和社区的链接均仅作历史参考。
+>
+> **纯 vibe coding 开发。** 本 fork 是一个纯 vibe coding 项目：通过自然语言提示交由 AI 编码代理修改代码和文档，再做快速审查与迭代，而非正式的产品或发布流程。请预期粗糙之处和破坏性变更；生产使用前请自行审查代码并验证构建。
+
 **把你的 AI 订阅和 API，接到一起。**
 
 多家服务商的账号集中管理，接入你常用的桌面应用和编程工具。
 运行在自己的机器上，账号、用量、请求记录，一个面板就能看清。
 
-**[立即下载](https://github.com/klarkxy/open-console-gateway/releases/latest)** ·
+**[上游版本下载（v2.11.0）](https://github.com/klarkxy/open-console-gateway/releases/latest)** ·
 [安装上手](docs/user/install.zh-CN.md) · [Docker 部署](docs/user/docker.zh-CN.md) ·
 [用户指南](docs/USER.zh-CN.md)
 
@@ -43,11 +49,10 @@ Windows · macOS · Linux · Docker
 
 ## 一起把它变得更好用
 
-日常使用看[用户指南](docs/USER.zh-CN.md)，想看内部怎么工作，可以逛逛[架构图展厅](https://klarkxy.github.io/open-console-gateway/)。
-欢迎[反馈问题](https://github.com/klarkxy/open-console-gateway/issues)、分享你想接入的工具，
-也欢迎从[维护者指南](docs/MAINTAINER.zh-CN.md)开始贡献代码。
+日常使用看[用户指南](docs/USER.zh-CN.md)。想了解原项目，可以查看[上游架构图展厅](https://klarkxy.github.io/open-console-gateway/)和已归档的[历史 issue](https://github.com/klarkxy/open-console-gateway/issues)。
+想参与本 fork，请从[维护者指南](docs/MAINTAINER.zh-CN.md)开始；本 fork 暂未启用 GitHub Issues。
 
-QQ 交流群：**1104321231**。用着顺手的话，也请给看板娘投喂一颗 Star。
+上游社区：QQ 交流群 **1104321231**。如果原项目对你有帮助，也欢迎到上游仓库给看板娘投喂一颗 Star。
 
 <details>
 <summary>展开 QQ 群二维码</summary>
@@ -58,9 +63,9 @@ QQ 交流群：**1104321231**。用着顺手的话，也请给看板娘投喂一
 
 </details>
 
-感谢每一位[贡献者](docs/CONTRIBUTORS.md)。[许可证](LICENSE)。
+感谢原项目的每一位[贡献者](docs/CONTRIBUTORS.md)。[许可证](LICENSE)。
 
-## Star 历史
+## 上游 Star 历史
 
 <a href="https://www.star-history.com/?type=date&repos=klarkxy%2Fopen-console-gateway">
  <picture>

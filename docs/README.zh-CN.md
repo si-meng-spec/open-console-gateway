@@ -4,12 +4,14 @@
 
 Open Console Gateway 文档按读者拆分。先打开与你角色匹配的指南，再按章节链接继续阅读。文档与当前实现冲突时，以代码为准。
 
+> **Fork 说明。** 本文档目录继承自一个已归档的上游项目，由独立 fork 维护。文档同样以 vibe coding 方式迭代，可能落后于代码；仍以当前代码为准。下方架构图展厅链接指向上游 GitHub Pages。
+
 ## 从这里开始
 
 | 读者 | English | 简体中文 | 用途 |
 | --- | --- | --- | --- |
 | 产品概览 | [../README.md](../README.md) | [../README.zh-CN.md](../README.zh-CN.md) | 定位、下载与快速开始 |
-| 架构图展厅 | [GitHub Pages](https://klarkxy.github.io/open-console-gateway/) | [GitHub Pages](https://klarkxy.github.io/open-console-gateway/) | 交互式架构图与流程图 |
+| 上游架构图展厅 | [GitHub Pages](https://klarkxy.github.io/open-console-gateway/) | [GitHub Pages](https://klarkxy.github.io/open-console-gateway/) | 上游的交互式架构图与流程图 |
 | 终端用户 | [USER.md](USER.md) | [USER.zh-CN.md](USER.zh-CN.md) | 安装、账号、Provider、客户端与日常运维 |
 | 维护者 | [MAINTAINER.md](MAINTAINER.md) | [MAINTAINER.zh-CN.md](MAINTAINER.zh-CN.md) | 架构、开发、运行时、存储、CI 与发布 |
 | 版本发布说明 | [releases/README.md](releases/README.md) | [releases/README.zh-CN.md](releases/README.zh-CN.md) | 各版本的升级、变更与验证记录 |
