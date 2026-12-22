@@ -2,6 +2,20 @@
 
 # 存储与迁移
 
+## Schema v69 — 持久化的逻辑请求读模型
+
+v69 新增两张派生表。`request_log_headers` 每个逻辑请求（`request_group_key`）保存一行预聚合结果：最新尝试的展示字段、逻辑状态、记录行数、尝试次数与 Token 汇总。`request_log_attempt_facets` 每个 `forward_logs` 尝试保存一行，记录 Key、服务商、账号、路由账号、凭证账号、请求 ID 和模型身份字段。身份筛选从同一行 facets 找出匹配的 request key，保留“同一次尝试同时满足”的规则；状态、时间、排序、汇总和分页再读取头表。命中后该逻辑请求仍统计全部尝试。
+
+既有非全新 v68 数据库会先生成经校验的 `data.sqlite.pre-v69.<timestamp>.bak` 与 SHA-256 sidecar，然后在一个事务中幂等补齐缺失的投影输入列、创建并回填两张表、建立索引、对新表执行 `ANALYZE`、安装同步触发器，并写入 schema 版本 69。INSERT、DELETE 以及更新影响投影的列时，触发器从 `forward_logs` 重建受影响分组；改变 `request_group_key` 的更新同时重建旧分组和新分组。除对精简旧 schema 的缺列增量修复外，原始日志行、回执、凭据密文和便携 payload V12 保持不变。这里没有异步脏队列，已提交的日志写入会立即反映到读模型。
+
+全新数据库直接创建并回填相同两张表，不生成 pre-v69 备份。再次打开 schema 69 不会重放迁移或另写快照。旧二进制拒绝 schema 69；回退需恢复经校验的 pre-v69 数据库及匹配的加密密钥，或恢复升级前完整数据目录。schema 69 是内部存储版本，不是产品发布版本。
+
+## Schema v68 — 按 Key 分组的转发日志索引
+
+v68 只调整索引。既有数据库会先生成经校验的 `data.sqlite.pre-v68.<timestamp>.bak` 和 SHA-256 sidecar，然后在一个事务中创建 `forward_logs(client_key_id, request_group_key)` 上的 `idx_forward_logs_client_key_group`，并删除冗余的单列 `idx_forward_logs_client_key` 索引。已保存行、凭据密文和便携 payload V12 均保持不变。在 schema v68 中，复合索引让逻辑请求读投影先按 Key 找出候选请求分组，再执行最新尝试与聚合扫描；v69 保留该索引供历史/回填访问，读路径改用更窄的 facets 覆盖索引。
+
+全新数据库直接创建复合索引，不生成 pre-v68 备份。再次打开 schema 68 不会另写备份。旧二进制拒绝 schema 68；回退需恢复经校验的 pre-v68 数据库及匹配的加密密钥，或恢复升级前完整数据目录。schema 68 是内部存储版本，不是产品发布版本。
+
 ## Schema v67 — 保存目录兼容
 
 v67 只迁移已保存数据，不增加表或列。既有数据库先生成经校验的 `data.sqlite.pre-v67.<timestamp>.bak` 和 SHA-256 sidecar，再在一个事务中把仍保留的 Kimi `k3`/`k3-256k` 与 GOAT Nemotron 默认公开名称保存为显式目录映射。用户改过的名称保持原样，冲突名称跳过，原始 ID 与凭据范围不变。既有 GOAT 行中非空且处于适配器能力范围内的协议声明，通过已保存预设证据继续保留支持；空行或不受支持的行不会获得协议。已保存的关闭选择继续关闭。
@@ -99,7 +113,7 @@ GUI 或 CLI 启动时会原地执行 SQLite 迁移。打开新版二进制前：
 
 ## Schema v27 与 pre-v3 快照
 
-`CURRENT_SCHEMA_VERSION = 67`（`crates/ocg-core/src/db.rs`）。下文保留 v1–v57 的历史迁移细节。v58 新增 `destinations.model_resolution`，回填 `adapter_defined` / `public_only` / `public_and_upstream`，把遗留 Custom 目的地改为不限制凭据数量，保留全部目的地与凭据 ID，并在修改非全新规范 v57 源之前写入经校验的 pre-v58 SQLite 备份。v60 增量保存 `credentials.quota_recovery_json`（见上文）。v66 增量保存 `credentials.goat_plan_cooldowns_json`（见上文）。
+`CURRENT_SCHEMA_VERSION = 69`（`crates/ocg-core/src/db.rs`）。下文保留 v1–v57 的历史迁移细节。v58 新增 `destinations.model_resolution`，回填 `adapter_defined` / `public_only` / `public_and_upstream`，把遗留 Custom 目的地改为不限制凭据数量，保留全部目的地与凭据 ID，并在修改非全新规范 v57 源之前写入经校验的 pre-v58 SQLite 备份。v60 增量保存 `credentials.quota_recovery_json`（见上文）。v66 增量保存 `credentials.goat_plan_cooldowns_json`（见上文）。v68 将转发日志 Key 索引替换为 Key 候选预过滤使用的 `(client_key_id, request_group_key)` 复合索引（见上文）。v69 新增持久化逻辑请求头表和尝试 facets，执行回填，并通过同步的 forward-log 触发器持续维护（见上文）。
 
 ## Schema v45 — 身份 / 凭据 / 绑定附属表
 

@@ -98,7 +98,7 @@ fn legacy_defaults_are_preserved_once_with_verified_backup_and_refresh() {
     rewind(&db);
     drop(db);
     let db = Database::open(dir.clone()).unwrap();
-    assert_eq!(schema_version_on(&db.conn).unwrap(), 67);
+    assert_eq!(schema_version_on(&db.conn).unwrap(), CURRENT_SCHEMA_VERSION);
     assert_eq!(
         names(&db, KIMI_PROVIDER_ID),
         vec![

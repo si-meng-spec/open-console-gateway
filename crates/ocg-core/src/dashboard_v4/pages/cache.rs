@@ -114,6 +114,12 @@ fn source_fingerprint(db: &crate::db::Database) -> Result<u64, V3ApiError> {
                     | "access_keys"
                     | "sub_gateway_keys"
                     | "schema_version"
+                    // Derived request-log projections are telemetry like
+                    // forward_logs, not management sources. They are also
+                    // WITHOUT ROWID tables, so an ORDER BY rowid dump would
+                    // fail. Their content only mirrors skipped log telemetry.
+                    | "request_log_headers"
+                    | "request_log_attempt_facets"
             )
         {
             continue;

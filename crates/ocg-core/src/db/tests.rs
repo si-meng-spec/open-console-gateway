@@ -4753,7 +4753,10 @@ fn current_schema_and_data_remain_stable_across_startup_replay() {
                 "{column}"
             );
         }
-        for index in ["idx_forward_logs_client_key", "idx_access_keys_active_key"] {
+        for index in [
+            "idx_forward_logs_client_key_group",
+            "idx_access_keys_active_key",
+        ] {
             let count: i64 = db
                 .conn
                 .query_row(
@@ -6424,6 +6427,7 @@ fn rewind_current_to_v47(conn: &Connection) {
 fn reverse_current_to_v34(dir: &Path) {
     let path = dir.join("data.sqlite");
     let conn = Connection::open(&path).expect("migrated database should reopen for reverse");
+    drop_request_log_cache_for_rewind(&conn);
     account_store::materialize_legacy_accounts_for_rewind(&conn).unwrap();
     drop_unified_provider_tables(&conn);
     restore_v47_inert_columns(&conn);
@@ -8356,9 +8360,12 @@ fn v13_migration_preserves_legacy_manual_usage_calibration() {
 fn v14_migrates_v13_logs_and_adds_request_id_indexes() {
     let dir = temp_data_dir("v14-log-diagnostics");
     let db = Database::open(dir.clone()).expect("db should open");
+    drop_request_log_cache_for_rewind(&db.conn);
     db.conn
         .execute_batch(
-            "DROP INDEX idx_forward_logs_request_group;
+            "DROP INDEX idx_forward_logs_client_key_group;
+                 DROP INDEX IF EXISTS idx_forward_logs_client_key;
+                 DROP INDEX idx_forward_logs_request_group;
                  ALTER TABLE forward_logs DROP COLUMN request_group_key;
                  DROP INDEX idx_forward_logs_request_id;
                  DROP INDEX idx_gateway_logs_request_id;
@@ -16589,13 +16596,32 @@ fn daily_tokens_by_model_includes_midnight_of_the_earliest_utc_day() {
 const V65_STORED_SECRET: &str = "stored-key-9f3a-not-prefixed";
 const V65_RECEIPT: &str = r#"{"phase":"pending","attempt":{"credentialId":"cred-v65","meterId":"meter-v65"},"marker":"stored-key-9f3a-not-prefixed"}"#;
 
-fn rewind_to_v64(conn: &Connection) {
+/// Older-schema fixtures drop raw forward_logs columns. Remove the v69
+/// derived objects before that so their triggers do not reference missing
+/// columns; the next Database::open rebuilds them as part of the migration.
+fn drop_request_log_cache_for_rewind(conn: &Connection) {
     conn.execute_batch(
-        "DROP INDEX IF EXISTS idx_forward_logs_request_group;
+        "DROP TRIGGER IF EXISTS trg_forward_logs_request_cache_insert;
+         DROP TRIGGER IF EXISTS trg_forward_logs_request_cache_update;
+         DROP TRIGGER IF EXISTS trg_forward_logs_request_cache_update_old_key;
+         DROP TRIGGER IF EXISTS trg_forward_logs_request_cache_delete;
+         DROP TABLE IF EXISTS request_log_attempt_facets;
+         DROP TABLE IF EXISTS request_log_headers;",
+    )
+    .expect("v69 derived objects should be removable before schema rewind");
+}
+
+fn rewind_to_v64(conn: &Connection) {
+    drop_request_log_cache_for_rewind(conn);
+    conn.execute_batch(
+        "DROP INDEX IF EXISTS idx_forward_logs_client_key_group;
+         DROP INDEX IF EXISTS idx_forward_logs_request_group;
          DROP INDEX IF EXISTS idx_operation_logs_started;
          DROP INDEX IF EXISTS idx_operation_logs_subject;
          DROP TABLE IF EXISTS operation_logs;
          ALTER TABLE forward_logs DROP COLUMN request_group_key;
+         CREATE INDEX IF NOT EXISTS idx_forward_logs_client_key
+             ON forward_logs(client_key_id);
          DELETE FROM schema_version;
          INSERT INTO schema_version(version) VALUES (64);",
     )
@@ -16895,7 +16921,7 @@ fn log_ledger_v65_reopen_and_fresh_open_follow_backup_rules() {
     let fresh = temp_data_dir("v65-fresh");
     let db = Database::open(fresh.clone()).unwrap();
     assert_eq!(schema_version_on(&db.conn).unwrap(), CURRENT_SCHEMA_VERSION);
-    assert_eq!(CURRENT_SCHEMA_VERSION, 67);
+    assert_eq!(CURRENT_SCHEMA_VERSION, 69);
     assert!(request_group_column_exists(&db.conn));
     assert!(sqlite_table_exists(&db.conn, "operation_logs"));
     assert!(backup_paths_with_prefix(&fresh, PRE_V65_BACKUP_FILE_PREFIX).is_empty());
@@ -17127,6 +17153,24 @@ fn log_ledger_request_logs_group_retries_filter_any_attempt_and_page() {
         ..RequestLogQuery::default()
     };
     assert_eq!(db.query_request_logs(&cross_account).unwrap().total, 0);
+    let key_cross_account = RequestLogQuery {
+        key_id: Some("key-a".into()),
+        provider_id: Some("prov-a".into()),
+        account_id: Some("acct-b".into()),
+        ..RequestLogQuery::default()
+    };
+    assert_eq!(db.query_request_logs(&key_cross_account).unwrap().total, 0);
+    let key_only = db
+        .query_request_logs(&RequestLogQuery {
+            key_id: Some("key-a".into()),
+            ..RequestLogQuery::default()
+        })
+        .unwrap();
+    assert_eq!(key_only.total, 1);
+    assert_eq!(key_only.summary.total_attempts, 2);
+    assert_eq!(key_only.summary.prompt_tokens, 9);
+    assert_eq!(key_only.summary.completion_tokens, 33);
+    assert_eq!(key_only.summary.cached_tokens, 12);
     let same_attempt = RequestLogQuery {
         provider_id: Some("prov-a".into()),
         account_id: Some("acct-a".into()),
@@ -17365,7 +17409,434 @@ fn log_ledger_request_logs_newest_streaming_legacy_keys_preupstream_and_cache() 
 }
 
 #[test]
-fn log_ledger_request_logs_large_history_uses_the_group_index() {
+fn log_ledger_v68_migration_replaces_key_index_with_verified_backup() {
+    fn has_index(conn: &Connection, name: &str) -> bool {
+        conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='index' AND name=?1)",
+            [name],
+            |row| row.get::<_, i64>(0),
+        )
+        .unwrap()
+            == 1
+    }
+
+    let dir = temp_data_dir("v68-key-group-index");
+    let db = Database::open(dir.clone()).unwrap();
+    let id = insert_preserved_forward_row(&db);
+    let before = forward_row_snapshot(&db.conn);
+    assert!(has_index(&db.conn, "idx_forward_logs_client_key_group"));
+    assert!(!has_index(&db.conn, "idx_forward_logs_client_key"));
+    assert!(backup_paths_with_prefix(&dir, PRE_V68_BACKUP_FILE_PREFIX).is_empty());
+    db.conn
+        .execute_batch(
+            "DROP INDEX IF EXISTS idx_forward_logs_client_key_group;
+             CREATE INDEX IF NOT EXISTS idx_forward_logs_client_key ON forward_logs(client_key_id);
+             DELETE FROM schema_version;
+             INSERT INTO schema_version(version) VALUES (67);",
+        )
+        .unwrap();
+    assert_eq!(schema_version_on(&db.conn).unwrap(), 67);
+    drop(db);
+
+    let db = Database::open(dir.clone()).unwrap();
+    assert_eq!(schema_version_on(&db.conn).unwrap(), CURRENT_SCHEMA_VERSION);
+    assert!(has_index(&db.conn, "idx_forward_logs_client_key_group"));
+    assert!(!has_index(&db.conn, "idx_forward_logs_client_key"));
+    assert_eq!(forward_row_snapshot(&db.conn), before);
+    assert_eq!(stored_receipt(&db.conn, id), V65_RECEIPT);
+    let backups = backup_paths_with_prefix(&dir, PRE_V68_BACKUP_FILE_PREFIX);
+    assert_eq!(backups.len(), 1);
+    let name = backups[0].file_name().unwrap().to_str().unwrap();
+    let sidecar = fs::read_to_string(backups[0].with_file_name(format!("{name}.sha256"))).unwrap();
+    let digest = sidecar.split_whitespace().next().unwrap();
+    assert_eq!(digest.len(), 64);
+    assert!(sidecar.contains(name));
+    let backup =
+        Connection::open_with_flags(&backups[0], rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
+            .unwrap();
+    assert_eq!(schema_version_on(&backup).unwrap(), 67);
+    assert!(has_index(&backup, "idx_forward_logs_client_key"));
+    assert!(!has_index(&backup, "idx_forward_logs_client_key_group"));
+    drop(backup);
+    drop(db);
+
+    let db = Database::open(dir.clone()).unwrap();
+    assert_eq!(schema_version_on(&db.conn).unwrap(), CURRENT_SCHEMA_VERSION);
+    assert_eq!(
+        backup_paths_with_prefix(&dir, PRE_V68_BACKUP_FILE_PREFIX).len(),
+        1
+    );
+    assert_eq!(forward_row_snapshot(&db.conn), before);
+    drop(db);
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn log_ledger_key_candidates_use_facets_and_count_matching_groups() {
+    let dir = temp_data_dir("v68-key-candidates");
+    let db = Database::open(dir.clone()).unwrap();
+    let tx = db.conn.unchecked_transaction().unwrap();
+    {
+        let mut stmt = tx
+            .prepare(
+                "INSERT INTO forward_logs (
+                    timestamp, model, account_id, account_name, status, cost_state,
+                    request_id, attempt, prompt_tokens, cached_tokens, route,
+                    client_key_id, client_key_name
+                 ) VALUES (?1, 'hist', 'acct', 'acct', 'success', 'unknown', ?2, 1, 1, 1, 'auto', ?3, ?3)",
+            )
+            .unwrap();
+        for index in 0..2_000 {
+            let timestamp = (Utc::now() + chrono::Duration::seconds(index)).to_rfc3339();
+            let key = if index % 4 == 0 {
+                "key-plan"
+            } else {
+                "key-other"
+            };
+            stmt.execute(params![timestamp, format!("plan-{index}"), key])
+                .unwrap();
+        }
+    }
+    tx.commit().unwrap();
+    db.conn.execute_batch("ANALYZE").unwrap();
+    let filtered = RequestLogQuery {
+        key_id: Some("key-plan".into()),
+        limit: Some(20),
+        ..RequestLogQuery::default()
+    };
+    let plan = db.explain_request_logs(&filtered).unwrap();
+    assert!(plan.contains("idx_request_log_facets_key"), "{plan}");
+    assert!(
+        plan.contains("SEARCH h USING PRIMARY KEY (request_key=?)"),
+        "{plan}"
+    );
+    assert!(plan.contains("candidates"), "{plan}");
+    let page = db.query_request_logs(&filtered).unwrap();
+    assert_eq!(page.total, 500);
+    assert_eq!(page.summary.total_attempts, 500);
+    assert_eq!(page.items.len(), 20);
+    assert!(
+        page.items
+            .iter()
+            .all(|item| item.client_key_id.as_deref() == Some("key-plan"))
+    );
+    let missing = db
+        .query_request_logs(&RequestLogQuery {
+            key_id: Some("missing-key".into()),
+            ..RequestLogQuery::default()
+        })
+        .unwrap();
+    assert_eq!(missing.total, 0);
+    assert!(missing.items.is_empty());
+    drop(db);
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn log_ledger_v69_migrates_and_backfills_persisted_read_model() {
+    let dir = temp_data_dir("v69-cache-migration");
+    let db = Database::open(dir.clone()).unwrap();
+    assert_eq!(schema_version_on(&db.conn).unwrap(), CURRENT_SCHEMA_VERSION);
+    assert!(sqlite_table_exists(&db.conn, "request_log_headers"));
+    assert!(sqlite_table_exists(&db.conn, "request_log_attempt_facets"));
+    assert!(backup_paths_with_prefix(&dir, PRE_V69_BACKUP_FILE_PREFIX).is_empty());
+
+    let mut prepared = AttemptSeed::new(Some("v69-migrated"), 0, "2026-08-01T00:00:00Z");
+    prepared.model = "model-zero".into();
+    prepared.status = "error".into();
+    prepared.provider_id = Some("prov-a".into());
+    prepared.account_id = "acct-a".into();
+    prepared.client_key_id = Some("key-a".into());
+    prepared.prompt_tokens = 1;
+    prepared.completion_tokens = 2;
+    prepared.cached_tokens = 3;
+    insert_attempt(&db, &prepared);
+
+    let mut newest = AttemptSeed::new(Some("v69-migrated"), 1, "2026-08-01T00:00:01Z");
+    newest.model = "model-new".into();
+    newest.status = "success_cached".into();
+    newest.provider_id = Some("prov-b".into());
+    newest.account_id = "acct-b".into();
+    newest.route_account_id = Some("route-b".into());
+    newest.credential_account_id = Some("cred-b".into());
+    newest.client_key_id = Some("key-b".into());
+    newest.prompt_tokens = 10;
+    newest.completion_tokens = 20;
+    newest.cached_tokens = 30;
+    newest.duration_ms = Some(77);
+    insert_attempt(&db, &newest);
+
+    let mut legacy = AttemptSeed::new(None, 1, "2026-08-02T00:00:00Z");
+    legacy.model = "legacy-model".into();
+    legacy.status = "success".into();
+    legacy.prompt_tokens = 100;
+    legacy.completion_tokens = 200;
+    legacy.cached_tokens = 300;
+    let legacy_id = insert_attempt(&db, &legacy);
+
+    let snapshot = forward_row_snapshot(&db.conn);
+    let before = db.query_request_logs(&RequestLogQuery::default()).unwrap();
+    assert_eq!(before.total, 2);
+    assert_eq!(before.summary.total_attempts, 2);
+    assert_eq!(before.summary.prompt_tokens, 111);
+    assert_eq!(before.summary.completion_tokens, 222);
+    assert_eq!(before.summary.cached_tokens, 333);
+    let migrated = before
+        .items
+        .iter()
+        .find(|item| item.request_id.as_deref() == Some("v69-migrated"))
+        .unwrap();
+    assert_eq!(migrated.model, "model-new");
+    assert_eq!(migrated.attempt_count, 1);
+    assert_eq!(migrated.recorded_row_count, 2);
+    assert_eq!(migrated.duration_ms, Some(77));
+    let legacy_row = before
+        .items
+        .iter()
+        .find(|item| item.request_id.is_none())
+        .unwrap();
+    assert_eq!(legacy_row.request_key, format!("legacy:{legacy_id}"));
+
+    drop_request_log_cache_for_rewind(&db.conn);
+    db.conn
+        .execute_batch(
+            "DELETE FROM schema_version; INSERT INTO schema_version(version) VALUES (68);",
+        )
+        .unwrap();
+    drop(db);
+
+    let db = Database::open(dir.clone()).unwrap();
+    assert_eq!(schema_version_on(&db.conn).unwrap(), CURRENT_SCHEMA_VERSION);
+    assert!(sqlite_table_exists(&db.conn, "request_log_headers"));
+    assert!(sqlite_table_exists(&db.conn, "request_log_attempt_facets"));
+    assert_eq!(forward_row_snapshot(&db.conn), snapshot);
+    let after = db.query_request_logs(&RequestLogQuery::default()).unwrap();
+    assert_eq!(after, before);
+
+    let backups = backup_paths_with_prefix(&dir, PRE_V69_BACKUP_FILE_PREFIX);
+    assert_eq!(backups.len(), 1);
+    let backup_name = backups[0].file_name().unwrap().to_str().unwrap();
+    assert!(backup_name.starts_with(PRE_V69_BACKUP_FILE_PREFIX));
+    let backup =
+        Connection::open_with_flags(&backups[0], rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
+            .unwrap();
+    assert_eq!(schema_version_on(&backup).unwrap(), 68);
+    assert!(!sqlite_table_exists(&backup, "request_log_headers"));
+    assert!(!sqlite_table_exists(&backup, "request_log_attempt_facets"));
+    let sidecar =
+        fs::read_to_string(backups[0].with_file_name(format!("{backup_name}.sha256"))).unwrap();
+    let digest = sidecar.split_whitespace().next().unwrap();
+    assert_eq!(digest.len(), 64);
+    assert!(sidecar.contains(backup_name));
+    drop(backup);
+    drop(db);
+
+    let db = Database::open(dir.clone()).unwrap();
+    assert_eq!(
+        backup_paths_with_prefix(&dir, PRE_V69_BACKUP_FILE_PREFIX).len(),
+        1
+    );
+    assert_eq!(forward_row_snapshot(&db.conn), snapshot);
+    assert_eq!(
+        db.query_request_logs(&RequestLogQuery::default()).unwrap(),
+        before
+    );
+    drop(db);
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn log_ledger_v69_cache_tracks_raw_attempt_updates_group_changes_and_deletes() {
+    let dir = temp_data_dir("v69-cache-live-triggers");
+    let db = Database::open(dir.clone()).unwrap();
+
+    let mut first = AttemptSeed::new(Some("cache-life"), 1, "2026-09-01T00:00:00Z");
+    first.status = "error".into();
+    first.model = "model-a".into();
+    first.provider_id = Some("prov-a".into());
+    first.account_id = "acct-a".into();
+    first.account_name = "Acct A".into();
+    first.route_account_id = Some("route-a".into());
+    first.credential_account_id = Some("cred-a".into());
+    first.client_key_id = Some("key-a".into());
+    first.client_key_name = Some("Key A".into());
+    first.prompt_tokens = 2;
+    first.completion_tokens = 3;
+    first.cached_tokens = 5;
+    first.duration_ms = Some(11);
+    first.http_status = Some(500);
+    first.requested_model = Some("requested-a".into());
+    first.resolved_alias = Some("alias-a".into());
+    first.upstream_model = Some("upstream-a".into());
+    let first_id = insert_attempt(&db, &first);
+
+    let mut second = AttemptSeed::new(Some("cache-life"), 2, "2026-09-01T00:00:01Z");
+    second.status = "streaming".into();
+    second.model = "model-b".into();
+    second.provider_id = Some("prov-b".into());
+    second.account_id = "acct-b".into();
+    second.account_name = "Acct B".into();
+    second.route_account_id = Some("route-b".into());
+    second.credential_account_id = Some("cred-b".into());
+    second.client_key_id = Some("key-b".into());
+    second.client_key_name = Some("Key B".into());
+    second.prompt_tokens = 10;
+    second.completion_tokens = 20;
+    second.cached_tokens = 30;
+    second.duration_ms = Some(99);
+    second.http_status = Some(202);
+    second.requested_model = Some("requested-b".into());
+    second.resolved_alias = Some("alias-b".into());
+    second.upstream_model = Some("upstream-b".into());
+    let second_id = insert_attempt(&db, &second);
+
+    let facet_count = |key: &str| -> i64 {
+        db.conn
+            .query_row(
+                "SELECT COUNT(*) FROM request_log_attempt_facets WHERE request_key = ?1",
+                [key],
+                |row| row.get(0),
+            )
+            .unwrap()
+    };
+    let header_count = |key: &str| -> i64 {
+        db.conn
+            .query_row(
+                "SELECT COUNT(*) FROM request_log_headers WHERE request_key = ?1",
+                [key],
+                |row| row.get(0),
+            )
+            .unwrap()
+    };
+    let request_query = |request_id: &str| RequestLogQuery {
+        request_id: Some(request_id.into()),
+        ..RequestLogQuery::default()
+    };
+
+    let initial = db.query_request_logs(&request_query("cache-life")).unwrap();
+    assert_eq!(initial.total, 1);
+    assert_eq!(initial.items[0].status, "streaming");
+    assert_eq!(initial.items[0].model, "model-b");
+    assert_eq!(initial.items[0].attempt_count, 2);
+    assert_eq!(initial.items[0].prompt_tokens, 12);
+    assert_eq!(facet_count("request:cache-life"), 2);
+    assert_eq!(header_count("request:cache-life"), 1);
+
+    // A raw attempt update changes both newest-attempt selection and aggregate counts.
+    db.conn
+        .execute(
+            "UPDATE forward_logs SET attempt = 0 WHERE id = ?1",
+            [second_id],
+        )
+        .unwrap();
+    let after_attempt = db.query_request_logs(&request_query("cache-life")).unwrap();
+    assert_eq!(after_attempt.items[0].model, "model-a");
+    assert_eq!(after_attempt.items[0].attempt_count, 1);
+    assert_eq!(after_attempt.items[0].recorded_row_count, 2);
+    db.conn
+        .execute(
+            "UPDATE forward_logs
+             SET attempt = 2, status = 'success_unpriced', prompt_tokens = 100,
+                 duration_ms = 123, http_status = 201
+             WHERE id = ?1",
+            [second_id],
+        )
+        .unwrap();
+    let after_finalize = db.query_request_logs(&request_query("cache-life")).unwrap();
+    assert_eq!(after_finalize.items[0].status, "success");
+    assert_eq!(after_finalize.items[0].duration_ms, Some(123));
+    assert_eq!(after_finalize.items[0].http_status, Some(201));
+    assert_eq!(after_finalize.items[0].prompt_tokens, 102);
+    assert_eq!(after_finalize.summary.total_attempts, 2);
+
+    // Native attribution patches are identity-searchable after the trigger refresh.
+    db.conn
+        .execute(
+            "UPDATE forward_logs
+             SET provider_id = 'prov-z', client_key_id = 'key-z', client_key_name = 'Key Z',
+                 requested_model = 'requested-z', resolved_alias = '', upstream_model = 'upstream-z'
+             WHERE id = ?1",
+            [second_id],
+        )
+        .unwrap();
+    let patched = db
+        .query_request_logs(&RequestLogQuery {
+            request_id: Some("cache-life".into()),
+            provider_id: Some("prov-z".into()),
+            key_id: Some("key-z".into()),
+            model: Some("requested-z".into()),
+            ..RequestLogQuery::default()
+        })
+        .unwrap();
+    assert_eq!(patched.total, 1);
+    assert_eq!(patched.items[0].provider_id.as_deref(), Some("prov-z"));
+    assert_eq!(patched.items[0].client_key_id.as_deref(), Some("key-z"));
+    assert_eq!(
+        patched.items[0].requested_model.as_deref(),
+        Some("requested-z")
+    );
+    assert_eq!(patched.summary.prompt_tokens, 102);
+    assert_eq!(
+        db.query_request_logs(&RequestLogQuery {
+            provider_id: Some("prov-b".into()),
+            ..RequestLogQuery::default()
+        })
+        .unwrap()
+        .total,
+        0
+    );
+
+    // Changing a raw generated group key rebuilds both the old and new request groups.
+    db.conn
+        .execute(
+            "UPDATE forward_logs SET request_id = 'cache-life-split' WHERE id = ?1",
+            [first_id],
+        )
+        .unwrap();
+    let old_group = db.query_request_logs(&request_query("cache-life")).unwrap();
+    assert_eq!(old_group.total, 1);
+    assert_eq!(old_group.items[0].recorded_row_count, 1);
+    assert_eq!(old_group.items[0].attempt_count, 1);
+    assert_eq!(old_group.items[0].prompt_tokens, 100);
+    let split_group = db
+        .query_request_logs(&request_query("cache-life-split"))
+        .unwrap();
+    assert_eq!(split_group.total, 1);
+    assert_eq!(split_group.items[0].model, "model-a");
+    assert_eq!(split_group.items[0].recorded_row_count, 1);
+    assert_eq!(split_group.items[0].prompt_tokens, 2);
+    assert_eq!(header_count("request:cache-life-split"), 1);
+    assert_eq!(facet_count("request:cache-life"), 1);
+    assert_eq!(facet_count("request:cache-life-split"), 1);
+
+    db.conn
+        .execute("DELETE FROM forward_logs WHERE id = ?1", [second_id])
+        .unwrap();
+    assert_eq!(
+        db.query_request_logs(&request_query("cache-life"))
+            .unwrap()
+            .total,
+        0
+    );
+    assert_eq!(header_count("request:cache-life"), 0);
+    assert_eq!(facet_count("request:cache-life"), 0);
+    db.conn
+        .execute("DELETE FROM forward_logs WHERE id = ?1", [first_id])
+        .unwrap();
+    assert_eq!(
+        db.query_request_logs(&request_query("cache-life-split"))
+            .unwrap()
+            .total,
+        0
+    );
+    assert_eq!(header_count("request:cache-life-split"), 0);
+    assert_eq!(facet_count("request:cache-life-split"), 0);
+    drop(db);
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn log_ledger_request_logs_large_history_uses_header_time_index() {
     let dir = temp_data_dir("v65-large-history");
     let db = Database::open(dir.clone()).unwrap();
     let tx = db.conn.unchecked_transaction().unwrap();
@@ -17397,7 +17868,10 @@ fn log_ledger_request_logs_large_history_uses_the_group_index() {
             ..RequestLogQuery::default()
         })
         .unwrap();
-    assert!(grouped.contains("forward_logs"), "{grouped}");
+    assert!(
+        grouped.contains("idx_request_log_headers_time"),
+        "{grouped}"
+    );
     let page = db
         .query_request_logs(&RequestLogQuery {
             limit: Some(20),

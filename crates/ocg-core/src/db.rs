@@ -350,7 +350,14 @@ pub const PRE_V59_BACKUP_FILE_PREFIX: &str = "data.sqlite.pre-v59.";
 /// database gains operation receipts and logical request groups.
 pub const PRE_V65_BACKUP_FILE_PREFIX: &str = "data.sqlite.pre-v65.";
 /// Highest schema this binary can open or migrate. Newer databases fail closed.
-pub const CURRENT_SCHEMA_VERSION: i32 = 67;
+pub const CURRENT_SCHEMA_VERSION: i32 = 69;
+/// Unique never-overwritten SQLite snapshot taken before a non-fresh v67
+/// database replaces the single-column log Key index with the composite
+/// `(client_key_id, request_group_key)` grouping index.
+pub const PRE_V68_BACKUP_FILE_PREFIX: &str = "data.sqlite.pre-v68.";
+/// Unique never-overwritten SQLite snapshot taken before a non-fresh v68
+/// database adds the persisted logical-request header and attempt facets.
+pub const PRE_V69_BACKUP_FILE_PREFIX: &str = "data.sqlite.pre-v69.";
 pub const PRE_V67_BACKUP_FILE_PREFIX: &str = "data.sqlite.pre-v67.";
 
 pub const V57_SCHEMA_VERSION: i32 = 57;
@@ -4969,6 +4976,8 @@ impl Database {
         migrate_to_v65(&db.conn, &db_path, is_fresh)?;
         migrate_to_v66(&db.conn)?;
         catalog_compatibility::migrate_to_v67(&db.conn, &db_path, is_fresh)?;
+        request_logs::migrate_to_v68(&db.conn, &db_path, is_fresh)?;
+        request_logs::migrate_to_v69(&db.conn, &db_path, is_fresh)?;
 
         if let Some(cipher) = cipher {
             repair_legacy_account_ciphertext(&db.conn, cipher)?;
@@ -10396,7 +10405,7 @@ impl Database {
     }
 
     /// Whether any forward log row still lacks a client key id; served by
-    /// `idx_forward_logs_client_key` in one index probe.
+    /// the `client_key_id` prefix of `idx_forward_logs_client_key_group`.
     fn forward_logs_have_unattributed_rows(&self) -> Result<bool> {
         let found: i64 = self.conn.query_row(
             "SELECT EXISTS(SELECT 1 FROM forward_logs WHERE client_key_id IS NULL LIMIT 1)",
