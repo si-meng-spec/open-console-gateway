@@ -150,6 +150,7 @@ export const useSessionStore = defineStore("session", () => {
     accounts: "clearAccounts",
     accountPage: "clear",
     dashboardPage: "clear",
+    usageAnalytics: "reset",
     providerPage: "clear",
     aliasPage: "clear",
     platformAccounts: "clear",

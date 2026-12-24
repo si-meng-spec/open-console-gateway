@@ -11539,6 +11539,36 @@
       ],
       "type": "object"
     },
+    "UsageAggregate": {
+      "properties": {
+        "hours": {
+          "items": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "models": {
+          "items": {
+            "$ref": "#/$defs/UsageModelSlice"
+          },
+          "type": "array"
+        },
+        "weekdays": {
+          "items": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "hours",
+        "weekdays",
+        "models"
+      ],
+      "type": "object"
+    },
     "UsageAvailability": {
       "description": "Registry usage availability. Wire values stay snake_case.",
       "enum": [
@@ -11548,6 +11578,237 @@
       ],
       "type": "string"
     },
+    "UsageKey": {
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "summary": {
+          "$ref": "#/$defs/UsageSummary"
+        },
+        "trend": {
+          "description": "Token totals per bucket; same length/order as range.bucketStarts.",
+          "items": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "summary",
+        "trend"
+      ],
+      "type": "object"
+    },
+    "UsageKeyDetail": {
+      "properties": {
+        "hours": {
+          "description": "24 hourly buckets in Beijing time, index 0 = 00:00-01:00.",
+          "items": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "id": {
+          "type": "string"
+        },
+        "models": {
+          "items": {
+            "$ref": "#/$defs/UsageModelSlice"
+          },
+          "type": "array"
+        },
+        "weekdays": {
+          "description": "Seven weekday buckets, index 0 = Monday ... 6 = Sunday (Beijing time).",
+          "items": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "id",
+        "hours",
+        "weekdays",
+        "models"
+      ],
+      "type": "object"
+    },
+    "UsageKeyOption": {
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "name"
+      ],
+      "type": "object"
+    },
+    "UsageMode": {
+      "enum": [
+        "all",
+        "single",
+        "compare"
+      ],
+      "type": "string"
+    },
+    "UsageModelSlice": {
+      "properties": {
+        "model": {
+          "type": "string"
+        },
+        "tokens": {
+          "format": "int64",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "model",
+        "tokens"
+      ],
+      "type": "object"
+    },
+    "UsagePage": {
+      "properties": {
+        "aggregate": {
+          "$ref": "#/$defs/UsageAggregate"
+        },
+        "asOf": {
+          "type": "string"
+        },
+        "details": {
+          "description": "Per-Key details for every Key in scope: all mode sorted by tokens desc, single/compare in A/B order.",
+          "items": {
+            "$ref": "#/$defs/UsageKeyDetail"
+          },
+          "type": "array"
+        },
+        "keyOptions": {
+          "description": "Every Key observed in logs (including deleted keys) plus unattributed usage if present.",
+          "items": {
+            "$ref": "#/$defs/UsageKeyOption"
+          },
+          "type": "array"
+        },
+        "keys": {
+          "description": "Keys in scope. All mode is sorted by tokens desc; single/compare keep A/B order.",
+          "items": {
+            "$ref": "#/$defs/UsageKey"
+          },
+          "type": "array"
+        },
+        "mode": {
+          "$ref": "#/$defs/UsageMode"
+        },
+        "previousSummary": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/UsageSummary"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "range": {
+          "$ref": "#/$defs/UsageRangeInfo"
+        },
+        "summary": {
+          "$ref": "#/$defs/UsageSummary"
+        }
+      },
+      "required": [
+        "asOf",
+        "mode",
+        "range",
+        "keys",
+        "details",
+        "keyOptions",
+        "aggregate",
+        "summary",
+        "previousSummary"
+      ],
+      "type": "object"
+    },
+    "UsageRange": {
+      "enum": [
+        "24h",
+        "3d",
+        "7d",
+        "30d",
+        "3m",
+        "all"
+      ],
+      "type": "string"
+    },
+    "UsageRangeInfo": {
+      "properties": {
+        "bucketSeconds": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "bucketStarts": {
+          "description": "RFC3339 UTC start of every zero-filled trend bucket.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "end": {
+          "type": "string"
+        },
+        "holidayCalendarYears": {
+          "description": "Years whose statutory-holiday dates are embedded in this build.",
+          "items": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "previousEnd": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "previousStart": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "range": {
+          "$ref": "#/$defs/UsageRange"
+        },
+        "start": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "range",
+        "start",
+        "end",
+        "previousStart",
+        "previousEnd",
+        "bucketSeconds",
+        "bucketStarts",
+        "holidayCalendarYears"
+      ],
+      "type": "object"
+    },
     "UsageSourceDto": {
       "description": "Where a Plan reads usage from.",
       "enum": [
@@ -11556,6 +11817,80 @@
         "none"
       ],
       "type": "string"
+    },
+    "UsageSummary": {
+      "properties": {
+        "activeDays": {
+          "description": "Distinct Beijing calendar dates with at least one logical request.",
+          "format": "int64",
+          "type": "integer"
+        },
+        "cachedTokens": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "completionTokens": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "durationCount": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "durationSumMs": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "lowRequests": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "lowTokens": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "peakRequests": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "peakTokens": {
+          "description": "Tokens/requests whose logical-request timestamp is in the DeepSeek peak window.",
+          "format": "int64",
+          "type": "integer"
+        },
+        "promptTokens": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "requests": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "successfulRequests": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "tokens": {
+          "format": "int64",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "tokens",
+        "promptTokens",
+        "completionTokens",
+        "cachedTokens",
+        "requests",
+        "successfulRequests",
+        "durationSumMs",
+        "durationCount",
+        "activeDays",
+        "peakTokens",
+        "lowTokens",
+        "peakRequests",
+        "lowRequests"
+      ],
+      "type": "object"
     },
     "UsageSyncState": {
       "additionalProperties": false,
@@ -11643,6 +11978,36 @@
   "anyOf": [
     {
       "$ref": "#/$defs/DashboardPage"
+    },
+    {
+      "$ref": "#/$defs/UsageRange"
+    },
+    {
+      "$ref": "#/$defs/UsageMode"
+    },
+    {
+      "$ref": "#/$defs/UsageRangeInfo"
+    },
+    {
+      "$ref": "#/$defs/UsageSummary"
+    },
+    {
+      "$ref": "#/$defs/UsageModelSlice"
+    },
+    {
+      "$ref": "#/$defs/UsageKey"
+    },
+    {
+      "$ref": "#/$defs/UsageKeyDetail"
+    },
+    {
+      "$ref": "#/$defs/UsageAggregate"
+    },
+    {
+      "$ref": "#/$defs/UsageKeyOption"
+    },
+    {
+      "$ref": "#/$defs/UsagePage"
     },
     {
       "$ref": "#/$defs/PageReadIssue"

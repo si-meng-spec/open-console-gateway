@@ -18,6 +18,7 @@ const viewLoaders = {
   applications: () => import("./views/Applications.vue"),
   logs: () => import("./views/Logs.vue"),
   settings: () => import("./views/Settings.vue"),
+  usage: () => import("./views/Usage.vue"),
   cpa: () => import("./views/Cpa.vue"),
   browser: () => import("./views/BrowserSession.vue"),
 } satisfies Record<string, ViewLoader>;
@@ -36,6 +37,7 @@ const routes: RouteRecordRaw[] = [
   { path: "/applications", name: "applications", component: asyncView(viewLoaders.applications) },
   { path: "/logs", name: "logs", component: asyncView(viewLoaders.logs) },
   { path: "/settings", name: "settings", component: asyncView(viewLoaders.settings) },
+  { path: "/usage", name: "usage", component: asyncView(viewLoaders.usage) },
   { path: "/cpa", name: "cpa", component: asyncView(viewLoaders.cpa) },
   // The remote browser takes over the whole window: no shell, no KeepAlive.
   { path: "/browser", name: "browser", component: asyncView(viewLoaders.browser), meta: { bare: true } },
@@ -51,6 +53,7 @@ const prefetchLoaders: ViewLoader[] = [
   viewLoaders.applications,
   viewLoaders.logs,
   viewLoaders.settings,
+  viewLoaders.usage,
   viewLoaders.cpa,
 ];
 

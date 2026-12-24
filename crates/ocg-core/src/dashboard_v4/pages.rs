@@ -11,6 +11,7 @@ mod refresh;
 #[cfg(test)]
 mod tests;
 pub(crate) mod types;
+pub(crate) mod usage;
 
 use super::types::{ConnectionSummary, DestinationCredentialDto, DestinationDto, RoutingCard};
 use crate::{

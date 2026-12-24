@@ -6,6 +6,16 @@
 
 export type DashboardApiV4 =
   | DashboardPage
+  | UsageRange
+  | UsageMode
+  | UsageRangeInfo
+  | UsageSummary
+  | UsageModelSlice
+  | UsageKey
+  | UsageKeyDetail
+  | UsageAggregate
+  | UsageKeyOption
+  | UsagePage
   | PageReadIssue
   | DestinationSummary
   | AccountSummary
@@ -210,6 +220,8 @@ export type DashboardApiV4 =
   | RequestAttempts
   | ForwardLog;
 export type DashboardAttentionReason = "auth-error" | "expired" | "cooling" | "setup-incomplete";
+export type UsageRange = "24h" | "3d" | "7d" | "30d" | "3m" | "all";
+export type UsageMode = "all" | "single" | "compare";
 /**
  * Owner of endpoint, protocol and model configuration.
  */
@@ -604,6 +616,97 @@ export interface DashboardPageSummary {
   todayCost: number | null;
   totalAccounts: number;
   weekCost: number | null;
+}
+export interface UsageRangeInfo {
+  bucketSeconds: number;
+  /**
+   * RFC3339 UTC start of every zero-filled trend bucket.
+   */
+  bucketStarts: string[];
+  end: string;
+  /**
+   * Years whose statutory-holiday dates are embedded in this build.
+   */
+  holidayCalendarYears: number[];
+  previousEnd: string | null;
+  previousStart: string | null;
+  range: UsageRange;
+  start: string;
+}
+export interface UsageSummary {
+  /**
+   * Distinct Beijing calendar dates with at least one logical request.
+   */
+  activeDays: number;
+  cachedTokens: number;
+  completionTokens: number;
+  durationCount: number;
+  durationSumMs: number;
+  lowRequests: number;
+  lowTokens: number;
+  peakRequests: number;
+  /**
+   * Tokens/requests whose logical-request timestamp is in the DeepSeek peak window.
+   */
+  peakTokens: number;
+  promptTokens: number;
+  requests: number;
+  successfulRequests: number;
+  tokens: number;
+}
+export interface UsageModelSlice {
+  model: string;
+  tokens: number;
+}
+export interface UsageKey {
+  id: string;
+  name: string;
+  summary: UsageSummary;
+  /**
+   * Token totals per bucket; same length/order as range.bucketStarts.
+   */
+  trend: number[];
+}
+export interface UsageKeyDetail {
+  /**
+   * 24 hourly buckets in Beijing time, index 0 = 00:00-01:00.
+   */
+  hours: number[];
+  id: string;
+  models: UsageModelSlice[];
+  /**
+   * Seven weekday buckets, index 0 = Monday ... 6 = Sunday (Beijing time).
+   */
+  weekdays: number[];
+}
+export interface UsageAggregate {
+  hours: number[];
+  models: UsageModelSlice[];
+  weekdays: number[];
+}
+export interface UsageKeyOption {
+  id: string;
+  name: string;
+}
+export interface UsagePage {
+  aggregate: UsageAggregate;
+  asOf: string;
+  /**
+   * Per-Key details for every Key in scope: all mode sorted by tokens desc, single/compare in A/B order.
+   */
+  details: UsageKeyDetail[];
+  /**
+   * Every Key observed in logs (including deleted keys) plus unattributed usage if present.
+   */
+  keyOptions: UsageKeyOption[];
+  /**
+   * Keys in scope. All mode is sorted by tokens desc; single/compare keep A/B order.
+   */
+  keys: UsageKey[];
+  mode: UsageMode;
+  previousSummary: UsageSummary | null;
+  range: UsageRangeInfo;
+  summary: UsageSummary;
 }
 export interface DestinationSummary {
   accountControls: AccountControlsDto;

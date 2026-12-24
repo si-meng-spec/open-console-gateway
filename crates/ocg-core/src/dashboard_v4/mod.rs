@@ -77,6 +77,7 @@ pub fn api_router(state: CoreState) -> Router<CoreState> {
             get(pages::provider_edit_detail),
         )
         .route("/pages/aliases", get(pages::aliases_page))
+        .route("/pages/usage", get(pages::usage::get))
         .route(
             "/applications/byok/{client}",
             get(byok_applications::inspect)

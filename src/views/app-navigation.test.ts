@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  ANALYTICS_APP_NAVIGATION,
   CORE_APP_NAVIGATION,
   EXTENSION_APP_NAVIGATION,
   PROVIDER_OTHER_TAB,
@@ -23,7 +24,9 @@ test("navigation metadata keeps the fixed core order and exposes CPA under Exten
     CORE_APP_NAVIGATION.map(({ key }) => key),
     ["dashboard", "keys", "accounts", "providers", "aliases", "applications", "logs", "settings"],
   );
+  assert.deepEqual(ANALYTICS_APP_NAVIGATION.map(({ key }) => key), ["usage"]);
   assert.deepEqual(EXTENSION_APP_NAVIGATION.map(({ key }) => key), ["cpa"]);
+  assert.equal(resolveAppViewKey("usage"), "usage");
 });
 
 test("the applications view key resolves and keeps its child-tab parameter", () => {

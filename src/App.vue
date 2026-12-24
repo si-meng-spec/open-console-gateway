@@ -71,7 +71,7 @@
                        scroll, drafts and store snapshots survive, and revisiting
                        a page revalidates against the stores instead of paying a
                        cold remount plus a full refetch storm. The shell has a
-                       fixed set of nine views, so no LRU cap is applied. -->
+                       fixed set of shell views, so no LRU cap is applied. -->
                   <router-view v-slot="{ Component }">
                     <Transition name="view-fade" mode="out-in">
                       <KeepAlive>
@@ -95,7 +95,7 @@ import type { Component } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { NAlert, NButton, NConfigProvider, NDialogProvider, NDropdown, NForm, NFormItem, NGlobalStyle, NIcon, NInput, NLayout, NLayoutHeader, NLayoutSider, NMenu, NMessageProvider, NTooltip, darkTheme, useOsTheme } from "naive-ui";
 import type { DropdownOption, MenuOption } from "naive-ui";
-import { ApiOutlined, AppstoreOutlined, DashboardOutlined, CloudServerOutlined, FileTextOutlined, KeyOutlined, LinkOutlined, LogoutOutlined, SettingOutlined, TeamOutlined } from "@vicons/antd";
+import { ApiOutlined, AppstoreOutlined, BarChartOutlined, DashboardOutlined, CloudServerOutlined, FileTextOutlined, KeyOutlined, LinkOutlined, LogoutOutlined, SettingOutlined, TeamOutlined } from "@vicons/antd";
 import LocaleSwitcher from "./components/LocaleSwitcher.vue";
 import ThemeSwitcher from "./components/ThemeSwitcher.vue";
 import AppCommandPalette from "./components/AppCommandPalette.vue";
@@ -106,7 +106,7 @@ import { useSessionStore } from "./stores/session.ts";
 import { applyTheme, getThemeStorage, getThemeTokens, readTheme, resolveTheme, toNaiveThemeOverrides, writeTheme } from "./theme";
 import type { ThemeName } from "./theme";
 import { userFacingError } from "./utils/errors.ts";
-import { APP_NAVIGATION, APP_NAVIGATION_GROUPS, CORE_APP_NAVIGATION, EXTENSION_APP_NAVIGATION, appViewRoute, resolveAppViewKey, type AppNavigationItem, type AppViewKey, type ProviderScopeQuery } from "./views/app-navigation.ts";
+import { ANALYTICS_APP_NAVIGATION, APP_NAVIGATION, APP_NAVIGATION_GROUPS, CORE_APP_NAVIGATION, EXTENSION_APP_NAVIGATION, appViewRoute, resolveAppViewKey, type AppNavigationItem, type AppViewKey, type ProviderScopeQuery } from "./views/app-navigation.ts";
 
 type ViewKey = AppViewKey;
 const route = useRoute();
@@ -146,7 +146,7 @@ const themeTokens = computed(() => getThemeTokens(themeName.value, osTheme.value
 const naiveTheme = computed(() => resolvedTheme.value === "black" ? darkTheme : null);
 const themeOverrides = computed(() => toNaiveThemeOverrides(themeTokens.value));
 function renderIcon(icon: Component) { return () => h(icon); }
-const navigationIcons: Record<AppNavigationItem["icon"], Component> = { dashboard: DashboardOutlined, keys: KeyOutlined, accounts: TeamOutlined, providers: CloudServerOutlined, aliases: LinkOutlined, applications: AppstoreOutlined, logs: FileTextOutlined, settings: SettingOutlined, cpa: ApiOutlined };
+const navigationIcons: Record<AppNavigationItem["icon"], Component> = { dashboard: DashboardOutlined, keys: KeyOutlined, accounts: TeamOutlined, providers: CloudServerOutlined, aliases: LinkOutlined, applications: AppstoreOutlined, logs: FileTextOutlined, settings: SettingOutlined, usage: BarChartOutlined, cpa: ApiOutlined };
 const navigationItems = computed(() => APP_NAVIGATION.map((item) => ({ key: item.key, label: t(item.label), icon: navigationIcons[item.icon] })));
 function menuOption(item: AppNavigationItem): MenuOption { return { label: t(item.label), key: item.key, icon: renderIcon(navigationIcons[item.icon]) }; }
 function mobileMenuOption(item: AppNavigationItem): DropdownOption {
@@ -154,6 +154,10 @@ function mobileMenuOption(item: AppNavigationItem): DropdownOption {
 }
 const menuOptions = computed<MenuOption[]>(() => {
   const options: MenuOption[] = CORE_APP_NAVIGATION.map(menuOption);
+  if (ANALYTICS_APP_NAVIGATION.length > 0) options.push(
+    { type: "divider", key: "analytics-divider" },
+    { type: "group", key: "analytics", label: t(APP_NAVIGATION_GROUPS.analytics.label), children: ANALYTICS_APP_NAVIGATION.map(menuOption) },
+  );
   if (EXTENSION_APP_NAVIGATION.length > 0) options.push(
     { type: "divider", key: "extensions-divider" },
     { type: "group", key: "extensions", label: t(APP_NAVIGATION_GROUPS.extensions.label), children: EXTENSION_APP_NAVIGATION.map(menuOption) },
@@ -162,6 +166,11 @@ const menuOptions = computed<MenuOption[]>(() => {
 });
 const mobileMenuOptions = computed<DropdownOption[]>(() => {
   const options: DropdownOption[] = CORE_APP_NAVIGATION.map(mobileMenuOption);
+  if (ANALYTICS_APP_NAVIGATION.length > 0) options.push(
+    { type: "divider", key: "mobile-analytics-divider" },
+    { label: t(APP_NAVIGATION_GROUPS.analytics.label), key: "mobile-analytics-label", disabled: true },
+    ...ANALYTICS_APP_NAVIGATION.map(mobileMenuOption),
+  );
   if (EXTENSION_APP_NAVIGATION.length > 0) options.push(
     { type: "divider", key: "mobile-extensions-divider" },
     { label: t(APP_NAVIGATION_GROUPS.extensions.label), key: "mobile-extensions-label", disabled: true },

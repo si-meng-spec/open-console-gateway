@@ -36,6 +36,7 @@
 - [协议转换](user/protocol-conversion.zh-CN.md) — 每次尝试按已保存首选、客户端协议、已授权协议选择；原生不透明历史；以及转换边界。
 - [临时停调](user/temporary-unavailability.zh-CN.md) — 在设置里按全局或连接匹配上游错误后本地跳过 Key 或模型，再用真实流量重试。
 - [日志与设置](user/logs-settings.zh-CN.md) — 请求日志、设置与代理模式。
+- [Key 用量分析](user/key-usage-analytics.zh-CN.md) — 单个/对比/全部 Key 的用量视图、聚合口径、DeepSeek 定价时段、图表和 CSV 导出。
 
 ## 部署
 

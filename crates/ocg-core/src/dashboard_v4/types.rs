@@ -89,6 +89,16 @@ use ocg_domain::credential::{
 /// JSON Schema `$defs` names for the V4 catalog.
 pub const CATALOG_TYPE_NAMES: &[&str] = &[
     "DashboardPage",
+    "UsageRange",
+    "UsageMode",
+    "UsageRangeInfo",
+    "UsageSummary",
+    "UsageModelSlice",
+    "UsageKey",
+    "UsageKeyDetail",
+    "UsageAggregate",
+    "UsageKeyOption",
+    "UsagePage",
     "PageReadIssue",
     "DestinationSummary",
     "AccountSummary",
@@ -1980,6 +1990,16 @@ pub fn contract_schema() -> Value {
     include_type::<ControlRevision>(&mut serialize);
     include_type::<PageReadIssue>(&mut serialize);
     include_type::<super::pages::overview::DashboardPage>(&mut serialize);
+    include_type::<super::pages::usage::UsageRange>(&mut serialize);
+    include_type::<super::pages::usage::UsageMode>(&mut serialize);
+    include_type::<super::pages::usage::UsageRangeInfo>(&mut serialize);
+    include_type::<super::pages::usage::UsageSummary>(&mut serialize);
+    include_type::<super::pages::usage::UsageModelSlice>(&mut serialize);
+    include_type::<super::pages::usage::UsageKey>(&mut serialize);
+    include_type::<super::pages::usage::UsageKeyDetail>(&mut serialize);
+    include_type::<super::pages::usage::UsageAggregate>(&mut serialize);
+    include_type::<super::pages::usage::UsageKeyOption>(&mut serialize);
+    include_type::<super::pages::usage::UsagePage>(&mut serialize);
     include_type::<DestinationSummary>(&mut serialize);
     include_type::<AccountSummary>(&mut serialize);
     include_type::<CredentialScopeSummary>(&mut serialize);

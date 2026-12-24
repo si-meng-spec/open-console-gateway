@@ -35,6 +35,7 @@
   "dependencies": {
     "@novnc/novnc": "^1.7.0",
     "@vicons/antd": "^0.13.0",
+    "echarts": "^6.1.0",
     "motion-v": "^2.4.4",
     "naive-ui": "^2.44.1",
     "pinia": "^4.0.3",

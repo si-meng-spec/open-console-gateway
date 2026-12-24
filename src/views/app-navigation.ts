@@ -3,6 +3,7 @@ import type { LocationQuery, LocationQueryRaw, RouteLocationRaw } from "vue-rout
 
 export const APP_NAVIGATION_GROUPS = {
   core: { key: "core" },
+  analytics: { key: "analytics", label: "分析" },
   extensions: { key: "extensions", label: "扩展" },
 } as const satisfies Record<string, { key: string; label?: MessageKey }>;
 
@@ -16,6 +17,7 @@ export type AppNavigationIcon =
   | "applications"
   | "logs"
   | "settings"
+  | "usage"
   | "cpa";
 
 export interface AppNavigationItem {
@@ -36,6 +38,7 @@ export const APP_NAVIGATION = [
   { key: "applications", label: "应用", icon: "applications", group: "core" },
   { key: "logs", label: "日志", icon: "logs", group: "core" },
   { key: "settings", label: "设置", icon: "settings", group: "core" },
+  { key: "usage", label: "用量分析", icon: "usage", group: "analytics" },
   { key: "cpa", label: "CPA", icon: "cpa", group: "extensions" },
 ] as const satisfies readonly AppNavigationItem[];
 
@@ -48,6 +51,7 @@ const APP_VIEW_KEYS: readonly AppViewKey[] = [
 ];
 
 export const CORE_APP_NAVIGATION = APP_NAVIGATION.filter(({ group }) => group === "core");
+export const ANALYTICS_APP_NAVIGATION = APP_NAVIGATION.filter(({ group }) => group === "analytics");
 export const EXTENSION_APP_NAVIGATION = APP_NAVIGATION.filter(({ group }) => group === "extensions");
 
 const LEGACY_PRICING_VIEW = "pricing";
