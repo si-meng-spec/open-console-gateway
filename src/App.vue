@@ -106,7 +106,7 @@ import { useSessionStore } from "./stores/session.ts";
 import { applyTheme, getThemeStorage, getThemeTokens, readTheme, resolveTheme, toNaiveThemeOverrides, writeTheme } from "./theme";
 import type { ThemeName } from "./theme";
 import { userFacingError } from "./utils/errors.ts";
-import { ANALYTICS_APP_NAVIGATION, APP_NAVIGATION, APP_NAVIGATION_GROUPS, CORE_APP_NAVIGATION, EXTENSION_APP_NAVIGATION, appViewRoute, resolveAppViewKey, type AppNavigationItem, type AppViewKey, type ProviderScopeQuery } from "./views/app-navigation.ts";
+import { APP_NAVIGATION, APP_NAVIGATION_GROUPS, CORE_APP_NAVIGATION, EXTENSION_APP_NAVIGATION, appViewRoute, resolveAppViewKey, type AppNavigationItem, type AppViewKey, type ProviderScopeQuery } from "./views/app-navigation.ts";
 
 type ViewKey = AppViewKey;
 const route = useRoute();
@@ -154,10 +154,6 @@ function mobileMenuOption(item: AppNavigationItem): DropdownOption {
 }
 const menuOptions = computed<MenuOption[]>(() => {
   const options: MenuOption[] = CORE_APP_NAVIGATION.map(menuOption);
-  if (ANALYTICS_APP_NAVIGATION.length > 0) options.push(
-    { type: "divider", key: "analytics-divider" },
-    { type: "group", key: "analytics", label: t(APP_NAVIGATION_GROUPS.analytics.label), children: ANALYTICS_APP_NAVIGATION.map(menuOption) },
-  );
   if (EXTENSION_APP_NAVIGATION.length > 0) options.push(
     { type: "divider", key: "extensions-divider" },
     { type: "group", key: "extensions", label: t(APP_NAVIGATION_GROUPS.extensions.label), children: EXTENSION_APP_NAVIGATION.map(menuOption) },
@@ -166,11 +162,6 @@ const menuOptions = computed<MenuOption[]>(() => {
 });
 const mobileMenuOptions = computed<DropdownOption[]>(() => {
   const options: DropdownOption[] = CORE_APP_NAVIGATION.map(mobileMenuOption);
-  if (ANALYTICS_APP_NAVIGATION.length > 0) options.push(
-    { type: "divider", key: "mobile-analytics-divider" },
-    { label: t(APP_NAVIGATION_GROUPS.analytics.label), key: "mobile-analytics-label", disabled: true },
-    ...ANALYTICS_APP_NAVIGATION.map(mobileMenuOption),
-  );
   if (EXTENSION_APP_NAVIGATION.length > 0) options.push(
     { type: "divider", key: "mobile-extensions-divider" },
     { label: t(APP_NAVIGATION_GROUPS.extensions.label), key: "mobile-extensions-label", disabled: true },

@@ -2,7 +2,7 @@
 
 # Key Usage Analytics
 
-Open **Analytics → Usage Analytics** in the dashboard (route `/usage`) to see how each receiving Key uses Tokens over time. Every number comes from real logical-request logs; no sample Keys, masks, or timestamps are generated.
+Open **Usage Analytics** directly in the sidebar between Logs and Settings (route `/usage`) to see how each receiving Key uses Tokens over time. Every number comes from real logical-request logs; no sample Keys, masks, or timestamps are generated.
 
 ## Views And Ranges
 
