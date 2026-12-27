@@ -175,6 +175,7 @@ fn assert_secret_free(body: &Value, extra: &[&str]) {
 fn managed_waiting(id: &str) -> ModelAccount {
     let now = Utc::now();
     ModelAccount {
+        billing_period: Default::default(),
         id: id.into(),
         provider_id: OPENCODE_PROVIDER_ID.into(),
 

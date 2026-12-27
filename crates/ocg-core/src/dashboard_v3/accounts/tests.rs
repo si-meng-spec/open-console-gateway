@@ -419,6 +419,7 @@ mod goat_plan_preservation {
             .db
             .lock()
             .create_account(&Account {
+                billing_period: Default::default(),
                 id: id.into(),
                 provider_id: provider_id.into(),
                 credential_kind: CredentialKind::ApiKey,
@@ -528,6 +529,7 @@ mod goat_plan_preservation {
             state,
             id,
             AccountUpdate {
+                billing_period: None,
                 expectation: MutationExpectation {
                     expected_revision: state.settings_revision(),
                     process_generation: state.process_generation(),
@@ -601,4 +603,99 @@ mod goat_plan_preservation {
         drop(state);
         std::fs::remove_dir_all(dir).unwrap();
     }
+}
+
+#[tokio::test]
+async fn account_billing_period_defaults_monthly_persists_yearly_and_rejects_unsupported_plans() {
+    use crate::dashboard_v3::types::AccountBillingPeriod;
+    use crate::provider::OPENCODE_ZEN_FREE_PROVIDER_ID;
+    use axum::body::Bytes;
+
+    let (dir, state) = open_state("billing-period");
+    let payload = |revision: u64, extra: Value| {
+        let mut body = json!({
+            "expectedRevision": revision,
+            "processGeneration": state.process_generation(),
+            "name": "annual-account",
+            "key": SECRET,
+            "purchaseDate": "2024-02-29",
+        });
+        if let (Some(target), Some(extra)) = (body.as_object_mut(), extra.as_object()) {
+            target.extend(extra.clone());
+        }
+        Bytes::from(serde_json::to_vec(&body).unwrap())
+    };
+
+    let created = create_account(
+        State(state.clone()),
+        payload(state.settings_revision(), json!({})),
+    )
+    .await
+    .expect("default monthly account should be created")
+    .0;
+    let account = created.account.expect("created account");
+    assert_eq!(account.billing_period, AccountBillingPeriod::Monthly);
+    assert_eq!(account.expires_on, "2024-03-29");
+
+    let updated = update_account(
+        State(state.clone()),
+        Path(account.id.clone()),
+        payload(
+            state.settings_revision(),
+            json!({"billingPeriod": "yearly"}),
+        ),
+    )
+    .await
+    .expect("yearly billing should be accepted for the default Go plan")
+    .0;
+    let account = updated.account.expect("updated account");
+    assert_eq!(account.billing_period, AccountBillingPeriod::Yearly);
+    assert_eq!(
+        account.expires_on, "2025-02-28",
+        "yearly expiry uses twelve months with month-end clamp"
+    );
+
+    let renamed = update_account(
+        State(state.clone()),
+        Path(account.id.clone()),
+        payload(state.settings_revision(), json!({"name": "annual-renamed"})),
+    )
+    .await
+    .expect("an unrelated edit should preserve yearly billing")
+    .0;
+    let renamed = renamed.account.expect("renamed account");
+    assert_eq!(renamed.billing_period, AccountBillingPeriod::Yearly);
+    assert_eq!(renamed.expires_on, "2025-02-28");
+
+    let fetched = get_account(State(state.clone()), Path(account.id.clone()))
+        .await
+        .expect("yearly account should reload")
+        .0;
+    assert_eq!(fetched.billing_period, AccountBillingPeriod::Yearly);
+    assert_eq!(fetched.expires_on, "2025-02-28");
+
+    let count_before_rejection = state.db.lock().list_accounts().unwrap().len();
+    let rejected = create_account(
+        State(state.clone()),
+        payload(
+            state.settings_revision(),
+            json!({
+                "providerId": OPENCODE_ZEN_FREE_PROVIDER_ID,
+                "billingPeriod": "yearly",
+            }),
+        ),
+    )
+    .await
+    .expect_err("plans without subscription expiry must reject yearly billing");
+    assert_eq!(
+        rejected.envelope().code,
+        crate::dashboard_v3::ERROR_INVALID_REQUEST
+    );
+    assert_eq!(
+        state.db.lock().list_accounts().unwrap().len(),
+        count_before_rejection,
+        "a rejected yearly request must not create an account"
+    );
+
+    close(dir, state);
 }

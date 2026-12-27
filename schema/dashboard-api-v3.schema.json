@@ -14,6 +14,9 @@
             "null"
           ]
         },
+        "billingPeriod": {
+          "$ref": "#/$defs/AccountBillingPeriod"
+        },
         "connectionVerifiedAt": {
           "type": [
             "string",
@@ -180,6 +183,7 @@
         "accountType",
         "setupStep",
         "purchaseDate",
+        "billingPeriod",
         "expiresOn",
         "cooldownUntil",
         "cooldownGenericUntil",
@@ -215,10 +219,28 @@
       ],
       "type": "string"
     },
+    "AccountBillingPeriod": {
+      "description": "Account-level purchase period. New clients may omit it; the server defaults\nto monthly, matching every account created before this field existed.",
+      "enum": [
+        "monthly",
+        "yearly"
+      ],
+      "type": "string"
+    },
     "AccountCreate": {
       "additionalProperties": false,
       "description": "POST `/accounts` body. CAS tokens and `name` are required. `key`,\n`password`, and `referralCode` are write-only and never echoed.",
       "properties": {
+        "billingPeriod": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/AccountBillingPeriod"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "customConfig": {
           "anyOf": [
             {
@@ -1014,6 +1036,16 @@
       "additionalProperties": false,
       "description": "PATCH `/accounts/{id}` body. CAS tokens are required; other fields may be\nomitted. Write-only `key` / `password` / `referralCode` are accepted and\nnever echoed. Unknown fields, including provider binding, are rejected.",
       "properties": {
+        "billingPeriod": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/AccountBillingPeriod"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "enabled": {
           "type": [
             "boolean",
@@ -7268,6 +7300,9 @@
     },
     {
       "$ref": "#/$defs/PlatformRefresh"
+    },
+    {
+      "$ref": "#/$defs/AccountBillingPeriod"
     }
   ],
   "title": "DashboardApiV3"

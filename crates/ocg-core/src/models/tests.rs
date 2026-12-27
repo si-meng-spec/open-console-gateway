@@ -1,7 +1,10 @@
+use chrono::NaiveDate;
+
 use super::{
-    AppConfig, DEFAULT_OPENCODE_INVITE_URL, MAX_ACCOUNT_NOTES_CHARS, ProxyListDirection, ProxyMode,
-    RoutingMode, normalize_account_notes, normalize_opencode_invite_url, normalize_proxy_url,
-    normalize_purchase_date, purchase_expires_on,
+    AppConfig, BillingPeriod, DEFAULT_OPENCODE_INVITE_URL, MAX_ACCOUNT_NOTES_CHARS,
+    ProxyListDirection, ProxyMode, RoutingMode, add_months_clamped, next_monthly_anchor_after,
+    normalize_account_notes, normalize_opencode_invite_url, normalize_proxy_url,
+    normalize_purchase_date, purchase_expires_on, purchase_period_expires_on,
 };
 
 #[test]
@@ -49,6 +52,54 @@ fn purchase_expiry_uses_the_next_natural_month() {
             expected
         );
     }
+}
+
+#[test]
+fn purchase_period_supports_monthly_default_and_yearly_expiry() {
+    assert_eq!(BillingPeriod::default(), BillingPeriod::Monthly);
+    assert_eq!(
+        purchase_period_expires_on("2026-12-17", BillingPeriod::Monthly).unwrap(),
+        "2027-01-17"
+    );
+    assert_eq!(
+        purchase_period_expires_on("2026-12-17", BillingPeriod::Yearly).unwrap(),
+        "2027-12-17"
+    );
+    assert_eq!(
+        purchase_period_expires_on("2024-02-29", BillingPeriod::Yearly).unwrap(),
+        "2025-02-28"
+    );
+    assert_eq!(add_months_clamped("2026-01-31", 2).unwrap(), "2026-03-31");
+}
+
+#[test]
+fn monthly_quota_anchor_rolls_forward_independently_of_expiry() {
+    let after = NaiveDate::from_ymd_opt(2027, 2, 1).unwrap();
+    assert_eq!(
+        next_monthly_anchor_after("2026-12-17", after).unwrap(),
+        NaiveDate::from_ymd_opt(2027, 2, 17).unwrap()
+    );
+    let exact_anchor_day = NaiveDate::from_ymd_opt(2027, 2, 17).unwrap();
+    assert_eq!(
+        next_monthly_anchor_after("2026-12-17", exact_anchor_day).unwrap(),
+        NaiveDate::from_ymd_opt(2027, 3, 17).unwrap()
+    );
+    // Keep the original 31st where the month is long enough, clamp February.
+    let after_jan = NaiveDate::from_ymd_opt(2027, 1, 31).unwrap();
+    assert_eq!(
+        next_monthly_anchor_after("2026-12-31", after_jan).unwrap(),
+        NaiveDate::from_ymd_opt(2027, 2, 28).unwrap()
+    );
+    let after_feb = NaiveDate::from_ymd_opt(2027, 2, 28).unwrap();
+    assert_eq!(
+        next_monthly_anchor_after("2026-12-31", after_feb).unwrap(),
+        NaiveDate::from_ymd_opt(2027, 3, 31).unwrap()
+    );
+    let after_year = NaiveDate::from_ymd_opt(2027, 12, 17).unwrap();
+    assert_eq!(
+        next_monthly_anchor_after("2026-12-17", after_year).unwrap(),
+        NaiveDate::from_ymd_opt(2028, 1, 17).unwrap()
+    );
 }
 
 #[test]

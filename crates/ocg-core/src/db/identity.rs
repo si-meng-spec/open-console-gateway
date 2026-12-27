@@ -598,7 +598,7 @@ pub(crate) fn persist_account_identity_model_on(
         )?;
     }
     if has_legacy_subscription(&account.provider_id, account.setup_step) {
-        let expires_on = purchase_expires_on(purchase_date)?;
+        let expires_on = purchase_period_expires_on(purchase_date, account.billing_period)?;
         conn.execute(
             "INSERT OR IGNORE INTO subscription_records (
                 account_id, source, purchase_date, expires_on, recorded_at
@@ -812,11 +812,11 @@ fn persist_onboarding_and_subscription_on_credentials(
         }
     }
     if has_legacy_subscription(&account.provider_id, account.setup_step) {
-        let expires_on = purchase_expires_on(purchase_date)?;
+        let expires_on = purchase_period_expires_on(purchase_date, account.billing_period)?;
         conn.execute(
             "UPDATE credentials SET
                 subscription_source = COALESCE(subscription_source, ?2),
-                subscription_expires_on = COALESCE(subscription_expires_on, ?3)
+                subscription_expires_on = ?3
              WHERE legacy_account_id = ?1",
             params![
                 account.id,
@@ -1814,7 +1814,12 @@ fn repair_identity_facts_on_credentials(conn: &Connection) -> Result<()> {
     let rows = {
         let mut stmt = conn.prepare(&row_sql)?;
         stmt.query_map([], |row| {
-            let account = account_from_row(row)?;
+            let mut account = account_from_row(row)?;
+            super::account_store::hydrate_billing_period(conn, &mut account).map_err(|error| {
+                rusqlite::Error::ToSqlConversionFailure(Box::new(std::io::Error::other(
+                    error.to_string(),
+                )))
+            })?;
             Ok((account, row.get::<_, i64>(24)?, row.get::<_, String>(25)?))
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?
@@ -1990,7 +1995,12 @@ pub(crate) fn migrate_v45_body(tx: &Transaction<'_>) -> Result<()> {
     let rows = {
         let mut stmt = tx.prepare(&row_sql)?;
         stmt.query_map([], |row| {
-            let account = account_from_row(row)?;
+            let mut account = account_from_row(row)?;
+            super::account_store::hydrate_billing_period(tx, &mut account).map_err(|error| {
+                rusqlite::Error::ToSqlConversionFailure(Box::new(std::io::Error::other(
+                    error.to_string(),
+                )))
+            })?;
             Ok((
                 account,
                 row.get::<_, i64>(24)?,
@@ -2916,7 +2926,12 @@ pub(crate) fn list_identity_model_on(conn: &Connection) -> Result<IdentityModelS
     let mut account_stmt = conn.prepare(&account_sql)?;
     let account_rows = account_stmt
         .query_map([], |row| {
-            let account = account_from_row(row)?;
+            let mut account = account_from_row(row)?;
+            super::account_store::hydrate_billing_period(conn, &mut account).map_err(|error| {
+                rusqlite::Error::ToSqlConversionFailure(Box::new(std::io::Error::other(
+                    error.to_string(),
+                )))
+            })?;
             let key_cipher: String = row.get(27)?;
             Ok((
                 account,
@@ -3211,7 +3226,12 @@ fn list_identity_model_from_credentials(
     let mut account_stmt = conn.prepare(&account_sql)?;
     let account_rows = account_stmt
         .query_map([], |row| {
-            let account = account_from_row(row)?;
+            let mut account = account_from_row(row)?;
+            super::account_store::hydrate_billing_period(conn, &mut account).map_err(|error| {
+                rusqlite::Error::ToSqlConversionFailure(Box::new(std::io::Error::other(
+                    error.to_string(),
+                )))
+            })?;
             let key_cipher: String = row.get(27)?;
             Ok((
                 account,
@@ -3354,6 +3374,13 @@ fn list_identity_model_from_credentials(
             onboarding_json.as_deref(),
             account.setup_step.as_str(),
         );
+        // The account's purchase date and billing period are authoritative;
+        // the legacy stored subscription expiry can lag after a period edit.
+        let subscription_expires_on = if !account.purchase_date.is_empty() {
+            purchase_period_expires_on(&account.purchase_date, account.billing_period).ok()
+        } else {
+            subscription_expires_on
+        };
         let subscription = match (subscription_source, subscription_expires_on) {
             (Some(source), Some(expires_on)) if !source.is_empty() && !expires_on.is_empty() => {
                 Some(StoredSubscription {
@@ -3362,15 +3389,7 @@ fn list_identity_model_from_credentials(
                     expires_on,
                 })
             }
-            (Some(source), None) if !source.is_empty() && !account.purchase_date.is_empty() => {
-                purchase_expires_on(&account.purchase_date)
-                    .ok()
-                    .map(|expires_on| StoredSubscription {
-                        source,
-                        purchase_date: account.purchase_date.clone(),
-                        expires_on,
-                    })
-            }
+            (Some(source), None) if !source.is_empty() && !account.purchase_date.is_empty() => None,
             _ => None,
         };
         accounts.push(IdentityAccountRecord {

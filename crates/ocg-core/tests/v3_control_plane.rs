@@ -52,6 +52,7 @@ fn state(label: &str) -> Arc<CoreStateInner> {
 fn go_account(state: &CoreStateInner, id: &str, enabled: bool) -> Account {
     let now = Utc::now();
     Account {
+        billing_period: Default::default(),
         id: id.to_string(),
         provider_id: OPENCODE_PROVIDER_ID.to_string(),
 
@@ -226,6 +227,7 @@ fn direct_db_creates_respect_catalog_enablement_without_dashboard_cas() {
         .update_account(
             "cli-go",
             &AccountUpdate {
+                billing_period: None,
                 name: Some("renamed".into()),
                 username: None,
                 password: None,

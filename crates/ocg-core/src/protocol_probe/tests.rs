@@ -157,6 +157,7 @@ async fn stored_key_probe_does_not_send_to_ungranted_destination() {
     let state = Arc::new(CoreStateInner::new(db, dir.clone(), cipher).unwrap());
     let now = Utc::now();
     let account = Account {
+        billing_period: Default::default(),
         id: "probe-custom".into(),
         provider_id: CUSTOM_PROVIDER_ID.into(),
         credential_kind: crate::provider::default_credential_kind(),
@@ -337,6 +338,7 @@ async fn stored_key_probe_honors_cleared_sealed_endpoint_grant() {
     let state = Arc::new(CoreStateInner::new(db, dir.clone(), cipher).unwrap());
     let now = Utc::now();
     let account = Account {
+        billing_period: Default::default(),
         id: "probe-go".into(),
         provider_id: OPENCODE_PROVIDER_ID.into(),
         credential_kind: crate::provider::default_credential_kind(),
@@ -506,6 +508,7 @@ async fn account_test_follows_selected_public_mapping_when_upstream_is_shared() 
     let state = Arc::new(CoreStateInner::new(db, dir.clone(), cipher).unwrap());
     let now = Utc::now();
     let account = Account {
+        billing_period: Default::default(),
         id: "probe-shared".into(),
         provider_id: CUSTOM_PROVIDER_ID.into(),
         credential_kind: crate::provider::default_credential_kind(),
@@ -693,6 +696,7 @@ fn binding_list_failure_is_a_probe_failure() {
 
     let now = Utc::now();
     let account = Account {
+        billing_period: Default::default(),
         id: "acct".into(),
         provider_id: CUSTOM_PROVIDER_ID.into(),
         credential_kind: crate::provider::default_credential_kind(),
@@ -776,6 +780,7 @@ async fn dynamic_provider_account_test_sends_selected_public_mappings() {
     let now = Utc::now();
     let provider_id = uuid::Uuid::new_v4().to_string();
     let account = Account {
+        billing_period: Default::default(),
         id: "probe-dynamic".into(),
         provider_id: provider_id.clone(),
         credential_kind: crate::provider::default_credential_kind(),

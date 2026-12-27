@@ -34,6 +34,7 @@ fn core_state_persists_account_through_static_cipher() {
     let state = Arc::new(CoreStateInner::new(db, dir.clone(), cipher).unwrap());
 
     let account = Account {
+        billing_period: Default::default(),
         id: "acct-1".into(),
         provider_id: ocg_core::provider::default_provider_id(),
 
@@ -83,6 +84,7 @@ fn core_state_with_wrong_cipher_cannot_decrypt_existing_account() {
         let db = Database::open(dir.clone()).unwrap();
         let state = Arc::new(CoreStateInner::new(db, dir.clone(), cipher).unwrap());
         let account = Account {
+            billing_period: Default::default(),
             id: "acct-2".into(),
             provider_id: ocg_core::provider::default_provider_id(),
 

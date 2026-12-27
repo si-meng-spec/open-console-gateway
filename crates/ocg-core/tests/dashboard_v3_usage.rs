@@ -419,6 +419,7 @@ async fn dashboard_v3_go_usage_uses_live_pricing_limits_for_seeded_windows() {
         .calibrate_account_usage_snapshot(
             &go_id,
             &AccountUsageCalibrationSnapshot {
+                monthly_resets_in_minutes: None,
                 rolling_percent: 50.0,
                 weekly_percent: 20.0,
                 monthly_percent: 10.0,

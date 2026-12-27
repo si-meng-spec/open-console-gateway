@@ -164,6 +164,7 @@ async fn chat_status(harness: &V3Harness, key: &str) -> StatusCode {
 fn sample_account() -> Account {
     let now = chrono::Utc::now();
     Account {
+        billing_period: Default::default(),
         id: "acct-route".into(),
         provider_id: ocg_core::provider::default_provider_id(),
 

@@ -253,6 +253,7 @@ async fn calibrate_provider_usage(
                     monthly_percent: usage.monthly_percent,
                     rolling_resets_in_minutes: usage.rolling_resets_in_minutes,
                     weekly_resets_in_minutes: usage.weekly_resets_in_minutes,
+                    monthly_resets_in_minutes: None,
                 },
                 &crate::command_code_usage::goat_quota_limits(),
                 AccountUsageSyncSuccessMetadata {

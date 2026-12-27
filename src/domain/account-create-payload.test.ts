@@ -143,6 +143,20 @@ test("create request input keeps fields and coerces a missing Key to empty", () 
   assert.equal(accountCreateRequestInput({ name: "Lab", key: undefined as unknown as string }).key, "");
 });
 
+test("billing period stays optional and yearly survives request coercion", () => {
+  const selfBilled = buildCreateAccountPayload(goPlan, { name: "Go", key: "key" });
+  assert.equal(selfBilled.billing_period, undefined);
+  const yearly = buildCreateAccountPayload(goPlan, {
+    name: "Go",
+    key: "key",
+    purchase_date: "2024-02-29",
+    billing_period: "yearly",
+  });
+  assert.equal(yearly.billing_period, "yearly");
+  assert.equal(yearly.purchase_date, "2024-02-29");
+  assert.equal(accountCreateRequestInput(yearly).billing_period, "yearly");
+});
+
 test("payload errors map to Endpoint keys and fall back for unknown failures", () => {
   const endpoint = accountCreatePayloadErrorKey(new AccountCreatePayloadError("missing_endpoint_url"));
   assert.equal(endpoint, CUSTOM_ENDPOINT_URL_ISSUE_KEYS.empty);

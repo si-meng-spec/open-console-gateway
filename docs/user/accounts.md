@@ -105,7 +105,7 @@ Custom API and user-defined Provider cards whose stored Endpoint host is exactly
 Built-in catalog rows follow each Provider's documented default policy. Fresh GOAT rows require official protocol evidence for default enablement regardless of first or later refresh; saved ForceOff remains preserved. Usage snapshots stay display-only: a bar at 100%, unknown, or failed never marks a Key exhausted and never changes routing. Other Custom destinations have no balance endpoint in this product.
 Account rows and saved quota snapshots load independently of catalog metadata. Same-session, same-binding snapshots remain visible while revalidating, including after a failed upstream refresh. Ordinary quota observations share a pool of at most four requests and publish per account; a slow account does not block completed peers. Duplicate requests for one account share completion, and queued manual requests take priority over background requests. Platform synchronization and model catalog writes remain exclusive to preserve CAS. Automatic refresh still runs only while the Accounts page is active and visible, respects freshness and server retry deadlines, and reconciles the destination projection once per pass. It is not a new server-wide background poller.
 
-GOAT cards offer **Refresh quota** to read the official 5-hour, weekly, and monthly windows. When that reading includes a percentage, the window uses it against a full window of 100 and keeps its reset. The endpoint is used by the official CLI but is not documented in the public Provider API. Later requests do not add a price onto the percentage, and a dollar amount is not relabeled as a percentage. You can save a manual percentage. With no official reading and no manual percentage, the window stays unavailable and is not shown as 0. The monthly reset still uses the configured purchase date when the upstream does not provide one. Ollama Cloud exposes no official usage API in this product and does not estimate a monthly credit meter from request prices. The account form still presents Pro, Max, or Team and a purchase date. A manual percentage does not require a price. A month percentage can be saved before a tier is chosen. A week percentage is not accepted. Without an official or manual usage observation, usage stays unavailable. Existing accounts remain routeable. Previously stored billing rows stay on disk and are not recalculated.
+GOAT cards offer **Refresh quota** to read the official 5-hour, weekly, and monthly windows. When that reading includes a percentage, the window uses it against a full window of 100 and keeps its reset. The endpoint is used by the official CLI but is not documented in the public Provider API. Later requests do not add a price onto the percentage, and a dollar amount is not relabeled as a percentage. You can save a manual percentage. With no official reading and no manual percentage, the window stays unavailable and is not shown as 0. When the upstream does not provide a monthly reset time, the monthly reset rolls to the next monthly purchase-day anchor at local midnight, independent of a yearly account's 12-month expiry. Ollama Cloud exposes no official usage API in this product and does not estimate a monthly credit meter from request prices. The account form still presents Pro, Max, or Team, a purchase date, and a billing cycle. A manual percentage does not require a price. A month percentage can be saved before a tier is chosen. A week percentage is not accepted. Without an official or manual usage observation, usage stays unavailable. Existing accounts remain routeable. Previously stored billing rows stay on disk and are not recalculated.
 
 The Adapter Registry is sealed. Built-in Provider families are:
 
@@ -354,17 +354,26 @@ Each ready OpenCode Go or GOAT card shows the account name, cooldown state, and 
   Optional freeform notes live in **Edit account**. They can stay empty and do
   not affect routing or quota. The dashboard stores the account key but does not
   collect or manage third-party login passwords.
-- **Purchase date.** New lifecycle-bearing accounts default to the browser's
-  current date. Click the expiry tag on a card to choose another purchase date
-  or set it directly to today; the full edit form remains available. The managed
-  wizard also writes the purchase date when
-  payment advances to key verification. That date change, and the wizard's
-  write, do not clear a previously stored monthly usage cost offset. Expiry is the same day in the next
-  natural month, clamped to that month's last day when necessary:
-  `2026-01-31` expires on `2026-02-28`. Accounts and Dashboard show days
-  remaining, due today, or days expired. This is informational only and never
-  disables an account or prevents the gateway from selecting it. Zen Free and
-  Custom API have no purchase-cycle expiry and show no expiry tag or alert.
+- **Billing cycle and expiry.** Lifecycle-bearing accounts default to monthly
+  billing; the full edit form and the expiry tag popover both offer monthly or
+  yearly billing. New accounts default their purchase date to the browser's
+  current date and their cycle to monthly. Click the expiry tag on a card to
+  choose another purchase date, switch the billing cycle, or set the date
+  directly to today; the full edit form remains available. The managed wizard
+  also writes the purchase date when payment advances to key verification.
+  That date change, a cycle change, and the wizard's write do not clear a
+  previously stored monthly usage cost offset. Monthly billing expires on the
+  same day in the next natural month; yearly billing expires on the same day
+  12 months later. Both clamp to the target month's last day when necessary:
+  `2026-01-31` monthly expires on `2026-02-28`, and a yearly purchase on
+  `2024-02-29` expires on `2025-02-28`. Monthly quota reset stays independent
+  of expiry: an account's yearly expiry does not move the monthly quota reset,
+  which uses the provider reset time when supplied and otherwise rolls to the
+  next monthly purchase-day anchor at local midnight. Accounts and Dashboard
+  show days remaining, due today, or days expired. This is informational only
+  and never disables an account or prevents the gateway from selecting it.
+  Zen Free and Custom API have no purchase-cycle expiry and show no expiry tag
+  or alert.
 - **Priority order.** Reorder cards and the accounts inside them directly. Move a whole card, reorder its rows, or move a Key to another card of the same supplier. To arrange `A1 → B1 → A2`, create another A card and move A2 into it. Pointer and keyboard controls save the same order. Sorting is disabled while filters are active so hidden accounts keep their positions. Empty cards and adjacent cards of the same supplier remain separate.
 - **Card folding and sort mode.** Each card header chevron folds the card to a one-line summary (Key count and enabled count); folding is view-only state saved in this browser across page reloads. A card's overflow menu also offers **Move up**, **Move down**, **Move to top**, and **Move to bottom**, saved through the same full-layout write as dragging. The toolbar **Reorder** toggle switches the list to a compact sort mode: the filters are bypassed and disabled so every card and Key stays visible as a single draggable line, and **Done** exits, restoring the previous filters and folded cards.
 - **Cooldown reset.** You can reset an ordinary cooldown manually from this view. On the selected Key this also clears that Key's saved GOAT plan deadlines and fences a response already in flight. A sibling Key's deadlines stay. The bar shows the official or saved manual percentage again as soon as the cooldown is cleared. A window with no such percentage stays unavailable and is not shown as 0.

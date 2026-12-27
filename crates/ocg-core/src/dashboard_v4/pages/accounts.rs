@@ -709,6 +709,7 @@ impl From<&dashboard_v3::Account> for AccountSummary {
             account_type: a.account_type,
             setup_step: a.setup_step,
             purchase_date: a.purchase_date.clone(),
+            billing_period: a.billing_period,
             expires_on: a.expires_on.clone(),
             cooldown_until: a.cooldown_until.clone(),
             cooldown_generic_until: a.cooldown_generic_until.clone(),
@@ -818,6 +819,7 @@ pub(super) fn summary_from_db(
         } else {
             String::new()
         },
+        billing_period: account.billing_period.into(),
         expires_on: if has_builtin_lifecycle {
             account.expires_on
         } else {

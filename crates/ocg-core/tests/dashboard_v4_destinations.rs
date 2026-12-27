@@ -364,6 +364,7 @@ async fn cpa_v4_get_stays_secret_free() {
     let inference = harness.state.encrypt_key("cpa-inference-secret").unwrap();
     let management = harness.state.encrypt_key("cpa-mgmt-secret").unwrap();
     let account = Account {
+        billing_period: Default::default(),
         id: CPA_ACCOUNT_ID.to_string(),
         provider_id: CPA_PROVIDER_ID.to_string(),
         credential_kind: CredentialKind::ApiKey,

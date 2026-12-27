@@ -26,6 +26,7 @@ fn insert_go(state: &crate::state::CoreState, id: &str) {
         .db
         .lock()
         .create_account(&Account {
+            billing_period: Default::default(),
             id: id.into(),
             provider_id: OPENCODE_PROVIDER_ID.into(),
             credential_kind: CredentialKind::ApiKey,
@@ -184,6 +185,7 @@ fn custom_http_state(tag: &str) -> (std::path::PathBuf, crate::state::CoreState)
 fn custom_account(state: &crate::state::CoreState, id: &str, key: &str) -> Account {
     let now = chrono::Utc::now();
     Account {
+        billing_period: Default::default(),
         id: id.into(),
         provider_id: crate::provider::CUSTOM_PROVIDER_ID.into(),
         credential_kind: crate::provider::default_credential_kind(),

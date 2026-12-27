@@ -121,6 +121,7 @@ fn go_state_with_keys_and_clock(
     let now = Utc::now();
     for (idx, key) in keys.iter().enumerate() {
         let account = Account {
+            billing_period: Default::default(),
             id: format!("acct-{}", idx + 1),
             provider_id: ocg_core::provider::default_provider_id(),
 

@@ -58,7 +58,7 @@ let useProvidersStore: () => { loadConnections: () => Promise<Connection[]> };
 let useIdentitiesStore: () => { loadPresented: () => Promise<Identity[]> };
 let acceptPlatformView: (view: PlatformAccountsView) => void;
 let useSessionStore: () => { dropSession: () => void };
-let useAccountsStore: () => { accounts: Array<{ id: string; name: string; purchase_date: string | null }>; loaded: boolean };
+let useAccountsStore: () => { accounts: Array<{ id: string; name: string; purchase_date: string | null; billing_period?: string; expires_on?: string }>; loaded: boolean };
 let useDestinationsStore: () => { destinations: unknown[]; loaded: boolean };
 let usePlatformAccountsStore: () => { load: () => Promise<unknown> };
 let useSettingsStore: () => { loadPresented: () => Promise<unknown> };
@@ -446,6 +446,7 @@ function account(overrides: Record<string, unknown> = {}) {
     credential_kind: "api_key",
     quota_scope: "key",
     purchase_date: "2020-01-01",
+    billing_period: "monthly",
     expires_on: "2020-02-01",
     cooldown_until: "2099-01-01T00:00:00Z",
     cooldown_generic_until: null,
@@ -1181,6 +1182,32 @@ test("purchase-date control ends when the write is acknowledged while usage is s
   } finally {
     usage.resolve({ revision: 1, processGeneration: 1 });
     await settle();
+    mounted.app.unmount();
+    dropAllSnapshots();
+  }
+});
+
+test("billing-cycle control sends only the yearly period update and commits the returned account", { timeout: 20000 }, async () => {
+  const mounted = await mount("ready");
+  const select = walkHostNodes(mounted.root).find((node) => (
+    node.props["aria-label"] === "购买周期"
+    && typeof node.props["onUpdate:value"] === "function"
+  ));
+  if (!select) throw new Error(`fixture: billing-cycle select should render\n${outline(mounted.root)}`);
+  let updateBody: Record<string, unknown> | null = null;
+  handlers.updateAccount = async (_id: unknown, update: unknown) => {
+    updateBody = update as Record<string, unknown>;
+    return account({ billing_period: "yearly", expires_on: "2021-02-01" });
+  };
+  try {
+    (select.props["onUpdate:value"] as (value: string) => void)("yearly");
+    await waitFor("billing-period ack", () => storedAccount()?.billing_period === "yearly", mounted.root);
+    await settle(6);
+    assert.deepEqual(updateBody, { billing_period: "yearly" });
+    assert.equal(storedAccount()?.expires_on, "2021-02-01");
+    assert.equal(storedAccount()?.billing_period, "yearly");
+    assert.equal(messageCount("success"), 1);
+  } finally {
     mounted.app.unmount();
     dropAllSnapshots();
   }

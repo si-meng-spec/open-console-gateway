@@ -5,6 +5,7 @@ import { defineComponent, h, ssrContextKey, type Component } from "vue";
 import type { Account, UsageWindow } from "../api/dashboard.ts";
 import type { UsageEditState, UsageKey } from "../domain/accounts-usage.ts";
 import type { AccountUsageEdits, UsageLimitView } from "../domain/useAccountUsage.ts";
+import { formatDateTime } from "../utils/format.ts";
 import {
   installHostElementMethods,
   loadQuotaBundle,
@@ -40,6 +41,7 @@ function account(): Account {
     credential_kind: "api_key",
     quota_scope: "key",
     purchase_date: "2026-09-01",
+    billing_period: "monthly",
     expires_on: "2026-10-01",
     cooldown_until: null,
     cooldown_generic_until: null,
@@ -163,6 +165,50 @@ test("a valid zero observation accepts 42.5 and a 30 minute reset field", async 
     (inputs[1]?.props.onInput as (value: number) => void)(0);
     await settle();
     assert.deepEqual(events.at(-1), { name: "update-resets-first", args: ["window_5h", 0] });
+  } finally {
+    mounted.app.unmount();
+  }
+});
+
+test("month editor shows the monthly reset time instead of the account expiry date", async () => {
+  const resetAt = "2027-01-01T00:00:00.000Z";
+  const mounted = mountEditor({
+    account: account(),
+    usage: {
+      ...observed(50),
+      window_month: 50,
+      resets_in_month: resetAt,
+    },
+    limits: [{ key: "window_month", label: "本月", limit: 100, editable: true }],
+    edits: { window_month: edit(50) } as AccountUsageEdits,
+  }, []);
+  try {
+    await settle();
+    const rendered = text(mounted.root);
+    assert.ok(
+      rendered.includes(formatDateTime(resetAt)),
+      "month window should display the rolling monthly reset timestamp",
+    );
+    assert.ok(
+      !rendered.includes("2026-10-01"),
+      "monthly quota reset must not reuse the account expiry date",
+    );
+  } finally {
+    mounted.app.unmount();
+  }
+});
+
+test("month editor states when no monthly reset time is observed", async () => {
+  const mounted = mountEditor({
+    usage: { ...observed(50), window_month: 50, resets_in_month: null },
+    limits: [{ key: "window_month", label: "本月", limit: 100, editable: true }],
+    edits: { window_month: edit(50) } as AccountUsageEdits,
+  }, []);
+  try {
+    await settle();
+    const rendered = text(mounted.root);
+    assert.ok(walkHostNodes(mounted.root).some((node) => node.props["data-reset-state"] === "unknown"));
+    assert.ok(!rendered.includes("2026-10-01"));
   } finally {
     mounted.app.unmount();
   }

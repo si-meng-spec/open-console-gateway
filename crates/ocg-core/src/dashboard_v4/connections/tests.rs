@@ -59,6 +59,7 @@ fn state_dir(tag: &str) -> StateDir {
 fn go_account(id: &str) -> Account {
     let now = Utc::now();
     Account {
+        billing_period: Default::default(),
         id: id.into(),
         provider_id: OPENCODE_PROVIDER_ID.into(),
         credential_kind: CredentialKind::ApiKey,

@@ -876,6 +876,7 @@ fn account_from_state(state: &CoreState, account: ModelAccount) -> Result<Accoun
         enabled: account.enabled,
         account_type: account.account_type.into(),
         setup_step: account.setup_step.into(),
+        billing_period: account.billing_period.into(),
         purchase_date: account.purchase_date,
         expires_on: account.expires_on,
         cooldown_until,

@@ -63,6 +63,7 @@ export function v3AccountDto(id: string, overrides: Record<string, unknown> = {}
     quotaScope: "key",
     revision: 1,
     purchaseDate: "2026-07-15",
+    billingPeriod: "monthly",
     expiresOn: "2026-08-15",
     cooldownUntil: null,
     cooldownGenericUntil: null,

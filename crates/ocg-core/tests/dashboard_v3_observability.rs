@@ -132,6 +132,7 @@ fn assert_snapshot_tokens(body: &Value, harness: &V3Harness) {
 fn go_account(harness: &V3Harness, id: &str, key: &str) -> Account {
     let now = Utc::now();
     Account {
+        billing_period: Default::default(),
         id: id.into(),
         provider_id: OPENCODE_PROVIDER_ID.into(),
 

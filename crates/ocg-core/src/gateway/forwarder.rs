@@ -4380,6 +4380,7 @@ mod stream_outcome_guard_tests {
     fn account(state: &CoreState) -> Account {
         let now = Utc::now();
         Account {
+            billing_period: Default::default(),
             id: "acct-1".into(),
             provider_id: crate::provider::default_provider_id(),
 

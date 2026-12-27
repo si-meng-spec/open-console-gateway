@@ -34,6 +34,7 @@ fn insert_go(state: &crate::state::CoreState, id: &str) {
         .db
         .lock()
         .create_account(&Account {
+            billing_period: Default::default(),
             id: id.into(),
             provider_id: OPENCODE_PROVIDER_ID.into(),
             credential_kind: CredentialKind::ApiKey,
@@ -316,6 +317,7 @@ fn insert_keyed(state: &crate::state::CoreState, id: &str, provider_id: &str, se
         .db
         .lock()
         .create_account(&Account {
+            billing_period: Default::default(),
             id: id.into(),
             provider_id: provider_id.into(),
             credential_kind: CredentialKind::ApiKey,

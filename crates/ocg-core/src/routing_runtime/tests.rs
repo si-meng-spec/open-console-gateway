@@ -14,6 +14,7 @@ use std::time::Duration;
 fn account(id: &str, enabled: bool) -> Account {
     let cipher: Arc<dyn KeyCipher + Send + Sync> = Arc::new(StaticKeyCipher::new("test"));
     Account {
+        billing_period: Default::default(),
         id: id.into(),
         provider_id: crate::provider::default_provider_id(),
 

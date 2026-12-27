@@ -55,6 +55,7 @@
           :duplicate-name="duplicateName"
           :hide-model-restriction="hideModelCount"
           @update-purchase-date="emit('update-purchase-date', $event)"
+          @update-billing-period="emit('update-billing-period', $event)"
         />
         <template v-else>
           <n-tag
@@ -118,7 +119,7 @@ import { computed, unref, type MaybeRef } from "vue";
 import { NTag, NButton, NIcon } from "naive-ui";
 import { HolderOutlined } from "@vicons/antd";
 import { t } from "../i18n/index.ts";
-import type { Account, UsageWindow } from "../api/dashboard";
+import type { Account, AccountBillingPeriod, UsageWindow } from "../api/dashboard";
 import type { Destination, DestinationCredential } from "../api/destinations.ts";
 import type { Identity } from "../api/identities.ts";
 import type {
@@ -206,6 +207,7 @@ const emit = defineEmits<{
   "order-drag-start": [event: PointerEvent];
   "order-keydown": [event: KeyboardEvent];
   "update-purchase-date": [date: string];
+  "update-billing-period": [period: AccountBillingPeriod];
   "reload-usage": [];
   "open-wizard": [];
   "menu-select": [key: string | number];

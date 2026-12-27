@@ -421,6 +421,7 @@ async fn cli_enable_rejects_unroutable_catalog_plans_without_mutation() {
     {
         let id = uuid::Uuid::new_v4().to_string();
         let draft = Account {
+            billing_period: Default::default(),
             id: id.clone(),
             provider_id: plan.provider_id.to_string(),
 
@@ -805,6 +806,7 @@ async fn start_serve_schedules_cpa_restore_without_blocking_gateway() {
 fn custom_draft(state: &ocg_core::state::CoreStateInner, id: &str) -> Account {
     let now = Utc::now();
     Account {
+        billing_period: Default::default(),
         id: id.to_string(),
         provider_id: CUSTOM_PROVIDER_ID.to_string(),
 

@@ -48,6 +48,15 @@
         :is-date-disabled="isPurchaseDateDisabled"
         :aria-label="t('购买日期')"
       />
+      <strong>{{ t("购买周期") }}</strong>
+      <n-select
+        :value="account.billing_period ?? DEFAULT_ACCOUNT_BILLING_PERIOD"
+        :options="billingPeriodOptions"
+        size="small"
+        :disabled="purchaseDateSaving"
+        :aria-label="t('购买周期')"
+        @update:value="commitBillingPeriod"
+      />
       <div class="purchase-date-popover__actions">
         <n-button
           size="small"
@@ -102,10 +111,11 @@ import { computed, defineAsyncComponent, ref, watch } from "vue";
 import {
   NButton,
   NPopover,
+  NSelect,
   NTag,
   NTooltip,
 } from "naive-ui";
-import type { Account } from "../api/dashboard";
+import type { Account, AccountBillingPeriod } from "../api/dashboard";
 import type { Identity } from "../api/identities.ts";
 import type { ProviderCatalogEntry } from "../api/providers.ts";
 import { isCooling } from "../domain/accounts-usage.ts";
@@ -126,6 +136,11 @@ import {
 } from "../domain/account-identity.ts";
 import { isManagedOnboardingAccount } from "../domain/account-capabilities.ts";
 import { localDateString } from "../domain/account-lifecycle.ts";
+import {
+  ACCOUNT_BILLING_PERIOD_KEYS,
+  ACCOUNT_BILLING_PERIODS,
+  DEFAULT_ACCOUNT_BILLING_PERIOD,
+} from "../domain/account-billing.ts";
 import type { UsageLimitView } from "../domain/useAccountUsage.ts";
 import {
   accountExpiryText,
@@ -165,6 +180,7 @@ const props = withDefaults(
 
 const emit = defineEmits<{
   "update-purchase-date": [date: string];
+  "update-billing-period": [period: AccountBillingPeriod];
 }>();
 
 const destinations = useDestinationsStore();
@@ -223,6 +239,10 @@ const hasValidityPeriod = computed(() => expiryDisplay.value === "v3");
 const purchaseDatePopoverShown = ref(false);
 const purchaseDateDraft = ref<string | null>(props.account.purchase_date || null);
 const today = computed(() => localDateString(props.now));
+const billingPeriodOptions = computed(() => ACCOUNT_BILLING_PERIODS.map((value) => ({
+  value,
+  label: t(ACCOUNT_BILLING_PERIOD_KEYS[value]),
+})));
 const canSavePurchaseDate = computed(() => (
   !props.purchaseDateSaving
   && !!purchaseDateDraft.value
@@ -246,6 +266,13 @@ function commitPurchaseDate(date: string | null): void {
     return;
   }
   emit("update-purchase-date", date);
+  purchaseDatePopoverShown.value = false;
+}
+
+function commitBillingPeriod(period: AccountBillingPeriod): void {
+  if (props.purchaseDateSaving) return;
+  if (period === (props.account.billing_period ?? DEFAULT_ACCOUNT_BILLING_PERIOD)) return;
+  emit("update-billing-period", period);
   purchaseDatePopoverShown.value = false;
 }
 

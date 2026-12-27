@@ -229,6 +229,7 @@ fn create_go_api_key_locked(
         setup_step: AccountSetupStep::Ready,
         referral_code: None,
         purchase_date: String::new(),
+        billing_period: Default::default(),
         expires_on: String::new(),
         cooldown_until: None,
         cooldown_generic_until: None,
@@ -316,6 +317,7 @@ pub(crate) fn set_account_enabled_locked_recorded(
         enabled: Some(enabled),
         referral_code: None,
         purchase_date: None,
+        billing_period: None,
         notes: None,
     };
     host.update_account(id, &update).map_err(map_write_error)?;
@@ -546,6 +548,7 @@ mod tests {
     fn custom_pending(state: &CoreStateInner, id: &str) -> Account {
         let now = Utc::now();
         Account {
+            billing_period: Default::default(),
             id: id.to_string(),
             provider_id: CUSTOM_PROVIDER_ID.to_string(),
 

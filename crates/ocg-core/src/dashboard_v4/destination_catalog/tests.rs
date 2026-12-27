@@ -99,6 +99,7 @@ fn fixture(
     let destination_id = destination_id_for_dynamic(&provider_id);
     if with_key {
         db.create_account(&Account {
+            billing_period: Default::default(),
             id: account_id.clone(),
             provider_id: provider_id.clone(),
             credential_kind: CredentialKind::ApiKey,

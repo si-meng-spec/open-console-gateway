@@ -17,6 +17,7 @@ fn open_db(tag: &str) -> (std::path::PathBuf, Database) {
 fn insert_go(db: &Database, id: &str, cipher: &str) {
     let now = Utc::now();
     db.create_account(&Account {
+        billing_period: Default::default(),
         id: id.into(),
         provider_id: OPENCODE_PROVIDER_ID.into(),
         credential_kind: CredentialKind::ApiKey,

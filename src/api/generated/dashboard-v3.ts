@@ -161,7 +161,8 @@ export type DashboardApiV3 =
   | PlatformCreate
   | PlatformUpdate
   | PlatformLinkWrite
-  | PlatformRefresh;
+  | PlatformRefresh
+  | AccountBillingPeriod;
 /**
  * Which listed models take the list-mode exception leg.
  */
@@ -178,6 +179,11 @@ export type RoutingMode = "strict-priority" | "sticky-global" | "round-robin";
  * Wire identity matching V2 `key` / `managed`.
  */
 export type AccountType = "key" | "managed";
+/**
+ * Account-level purchase period. New clients may omit it; the server defaults
+ * to monthly, matching every account created before this field existed.
+ */
+export type AccountBillingPeriod = "monthly" | "yearly";
 /**
  * Wire identity matching V2 `api_key` / `none`.
  */
@@ -402,6 +408,7 @@ export interface KeyUpdate {
 export interface Account {
   accountType: AccountType;
   authError: string | null;
+  billingPeriod: AccountBillingPeriod;
   connectionVerifiedAt: string | null;
   cooldown5hUntil: string | null;
   cooldownFreeUntil: string | null;
@@ -475,6 +482,7 @@ export interface AccountMutation {
  * `password`, and `referralCode` are write-only and never echoed.
  */
 export interface AccountCreate {
+  billingPeriod?: AccountBillingPeriod | null;
   customConfig?: AccountCustomConfigWrite | null;
   expectedRevision: number;
   key: string;
@@ -543,6 +551,7 @@ export interface AccountModelTestResponse {
  * never echoed. Unknown fields, including provider binding, are rejected.
  */
 export interface AccountUpdate {
+  billingPeriod?: AccountBillingPeriod | null;
   enabled?: boolean | null;
   expectedRevision: number;
   key?: string | null;

@@ -21,6 +21,7 @@
         :purchase-date-saving="purchaseDateSaving"
         :account-names="accountNames"
         @update-purchase-date="emit('update-purchase-date', $event)"
+        @update-billing-period="emit('update-billing-period', $event)"
       />
     </template>
 
@@ -69,7 +70,7 @@
 import { useDestinationsStore } from "../stores/destinations.ts";
 import { useProvidersStore } from "../stores/providers.ts";
 import { computed } from "vue";
-import type { Account, UsageWindow } from "../api/dashboard";
+import type { Account, AccountBillingPeriod, UsageWindow } from "../api/dashboard";
 import type { Identity } from "../api/identities.ts";
 import type {
   ProviderCatalogEntry,
@@ -119,6 +120,7 @@ const emit = defineEmits<{
   "test-connection": [];
   "refresh-usage": [];
   "update-purchase-date": [date: string];
+  "update-billing-period": [period: AccountBillingPeriod];
   "reload-usage": [];
   "open-wizard": [];
   "menu-select": [key: string | number];

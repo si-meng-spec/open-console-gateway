@@ -368,6 +368,7 @@ fn mutation_ack_serializes_without_credential_fields() {
 #[test]
 fn account_response_emits_nulls_and_never_carries_secrets() {
     let account = Account {
+        billing_period: Default::default(),
         id: "acct-1".into(),
         provider_id: "opencode".into(),
 
@@ -981,6 +982,7 @@ fn account_schema_keeps_required_fields() {
             "accountType",
             "setupStep",
             "purchaseDate",
+            "billingPeriod",
             "expiresOn",
             "cooldownUntil",
             "cooldownGenericUntil",
@@ -1840,6 +1842,7 @@ fn catalog_type_names_append_pricing_dtos_after_the_provider_prefix() {
             "PlatformUpdate",
             "PlatformLinkWrite",
             "PlatformRefresh",
+            "AccountBillingPeriod",
         ]
     );
 }

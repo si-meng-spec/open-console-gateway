@@ -50,6 +50,7 @@ fn benchmark_state(base_url: String) -> (Arc<CoreStateInner>, std::path::PathBuf
         .db
         .lock()
         .create_account(&Account {
+            billing_period: Default::default(),
             id: "bench-account".to_string(),
             provider_id: ocg_core::provider::default_provider_id(),
 

@@ -19,8 +19,8 @@ use crate::log_types::{OperationMetadata, OperationOutcome};
 use crate::models::{
     Account as ModelAccount, AccountCustomConfigInput, AccountModelCapabilityInput,
     AccountSetupStep as ModelSetupStep, AccountType as ModelAccountType,
-    AccountUpdate as ModelAccountUpdate, NEW_READY_KEY_ACCOUNT_ENABLED, normalize_account_notes,
-    normalize_purchase_date,
+    AccountUpdate as ModelAccountUpdate, BillingPeriod as ModelBillingPeriod,
+    NEW_READY_KEY_ACCOUNT_ENABLED, normalize_account_notes, normalize_purchase_date,
 };
 use crate::provider::{CreationAvailability, default_provider_id};
 use crate::redaction::redact_known_secret;
@@ -28,12 +28,17 @@ use crate::state::CoreState;
 use crate::user_operation::UserOperation;
 
 use super::types::{
-    Account, AccountCreate, AccountCustomConfig, AccountCustomConfigUpdate,
+    Account, AccountBillingPeriod, AccountCreate, AccountCustomConfig, AccountCustomConfigUpdate,
     AccountCustomConfigWrite, AccountList, AccountManagedCreate, AccountModelCapabilitiesUpdate,
     AccountModelCapability, AccountModelCapabilityWrite, AccountMutation, AccountOrder,
     AccountSetupUpdate, AccountUpdate, MutationAck, MutationExpectation, OllamaBillingTier,
 };
 use super::{V3ApiError, check_expectation, parse_mutation_json};
+
+fn supports_yearly_billing(provider_id: &str) -> bool {
+    ocg_domain::destination::sealed_plan(provider_id)
+        .is_some_and(|plan| plan.expiry_cadence.is_some())
+}
 
 pub(super) async fn list_accounts(
     State(state): State<CoreState>,
@@ -181,6 +186,15 @@ fn create_dynamic_account_locked(
     runtime: crate::dynamic::DynamicProviderRuntime,
     attempt: &mut DashboardAttempt,
 ) -> Result<AccountMutation, V3ApiError> {
+    if input
+        .billing_period
+        .is_some_and(|period| period != AccountBillingPeriod::Monthly)
+    {
+        return Err(V3ApiError::invalid_request_at(
+            state,
+            "yearly billing is only available for Plans with a subscription expiry",
+        ));
+    }
     if input.custom_config.is_some() || !input.model_capabilities.is_empty() {
         return Err(V3ApiError::invalid_request_at(
             state,
@@ -219,6 +233,7 @@ fn create_dynamic_account_locked(
         setup_step: ModelSetupStep::Ready,
         referral_code: None,
         purchase_date: String::new(),
+        billing_period: ModelBillingPeriod::Monthly,
         expires_on: String::new(),
         cooldown_until: None,
         cooldown_generic_until: None,
@@ -257,6 +272,15 @@ fn create_account_locked(
         .as_deref()
         .unwrap_or(&default_provider)
         .trim();
+    let requested_billing_period = input.billing_period.unwrap_or_default();
+    if requested_billing_period == AccountBillingPeriod::Yearly
+        && !supports_yearly_billing(provider_id)
+    {
+        return Err(V3ApiError::invalid_request_at(
+            state,
+            "yearly billing is only available for Plans with a subscription expiry",
+        ));
+    }
     if let Some(runtime) = state
         .dynamic_providers()
         .iter()
@@ -346,6 +370,7 @@ fn create_account_locked(
             .map_err(|error| V3ApiError::invalid_request_at(state, error.to_string()))?,
         _ => String::new(),
     };
+    let billing_period: ModelBillingPeriod = requested_billing_period.into();
     let notes = match input.notes.as_deref() {
         Some(value) => normalize_account_notes(value)
             .map_err(|error| V3ApiError::invalid_request_at(state, error.to_string()))?,
@@ -369,6 +394,7 @@ fn create_account_locked(
         setup_step: ModelSetupStep::Ready,
         referral_code: clean_optional(input.referral_code),
         purchase_date: purchase_date.clone(),
+        billing_period,
         expires_on: String::new(),
         cooldown_until: None,
         cooldown_generic_until: None,
@@ -447,6 +473,7 @@ fn create_managed_locked(
         setup_step: ModelSetupStep::GoogleAccount,
         referral_code: None,
         purchase_date: String::new(),
+        billing_period: ModelBillingPeriod::Monthly,
         expires_on: String::new(),
         cooldown_until: None,
         cooldown_generic_until: None,
@@ -511,6 +538,7 @@ fn update_account_locked(
         enabled: input.enabled,
         referral_code: input.referral_code,
         purchase_date: input.purchase_date,
+        billing_period: input.billing_period.map(Into::into),
         notes: input.notes,
     };
     if let Some(value) = update.purchase_date.take() {
@@ -518,6 +546,14 @@ fn update_account_locked(
             normalize_purchase_date(&value)
                 .map_err(|error| V3ApiError::invalid_request_at(state, error.to_string()))?,
         );
+    }
+    if let Some(period) = update.billing_period {
+        if period == ModelBillingPeriod::Yearly && !supports_yearly_billing(&existing.provider_id) {
+            return Err(V3ApiError::invalid_request_at(
+                state,
+                "yearly billing is only available for Plans with a subscription expiry",
+            ));
+        }
     }
     if let Some(value) = update.notes.take() {
         update.notes = Some(
@@ -1075,6 +1111,7 @@ pub(crate) fn account_from_db(
         } else {
             String::new()
         },
+        billing_period: account.billing_period.into(),
         expires_on: if has_builtin_lifecycle {
             account.expires_on
         } else {

@@ -18,6 +18,40 @@ pub const NEW_READY_KEY_ACCOUNT_ENABLED: bool = true;
 /// switch is the draft/live gate; Edit binding can still disable that Key.
 pub const DEFAULT_INFERENCE_BINDING_ENABLED: bool = true;
 
+/// How long one purchase of a subscription lasts. Monthly is the default for
+/// existing rows and API clients that omit the field.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum BillingPeriod {
+    #[default]
+    Monthly,
+    Yearly,
+}
+
+impl BillingPeriod {
+    pub const fn months(self) -> u32 {
+        match self {
+            Self::Monthly => 1,
+            Self::Yearly => 12,
+        }
+    }
+
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Monthly => "monthly",
+            Self::Yearly => "yearly",
+        }
+    }
+
+    pub fn parse(value: &str) -> Option<Self> {
+        match value {
+            "monthly" => Some(Self::Monthly),
+            "yearly" => Some(Self::Yearly),
+            _ => None,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Account {
     pub id: String,
@@ -39,6 +73,8 @@ pub struct Account {
     pub referral_code: Option<String>,
     #[serde(alias = "recharge_date")]
     pub purchase_date: String,
+    #[serde(default)]
+    pub billing_period: BillingPeriod,
     #[serde(default)]
     pub expires_on: String,
     /// Derived: when the account becomes usable after every active cooldown expires.
@@ -271,6 +307,7 @@ mod tests {
             setup_step: AccountSetupStep::Ready,
             referral_code: None,
             purchase_date: String::new(),
+            billing_period: BillingPeriod::Monthly,
             expires_on: String::new(),
             cooldown_until: None,
             cooldown_generic_until: None,
@@ -309,6 +346,32 @@ mod tests {
             AccountType::Key
         );
         assert!(serde_json::from_value::<AccountType>(serde_json::json!("gateway")).is_err());
+    }
+
+    #[test]
+    fn billing_period_serializes_and_defaults_to_monthly() {
+        assert_eq!(BillingPeriod::default(), BillingPeriod::Monthly);
+        assert_eq!(BillingPeriod::Monthly.months(), 1);
+        assert_eq!(BillingPeriod::Yearly.months(), 12);
+        assert_eq!(
+            BillingPeriod::parse("monthly"),
+            Some(BillingPeriod::Monthly)
+        );
+        assert_eq!(BillingPeriod::parse("yearly"), Some(BillingPeriod::Yearly));
+        assert_eq!(BillingPeriod::parse("weekly"), None);
+        assert_eq!(
+            serde_json::to_value(BillingPeriod::Yearly).unwrap(),
+            serde_json::json!("yearly")
+        );
+
+        let mut serialized = serde_json::to_value(sample_account()).unwrap();
+        serialized.as_object_mut().unwrap().remove("billing_period");
+        let legacy: Account = serde_json::from_value(serialized.clone()).unwrap();
+        assert_eq!(legacy.billing_period, BillingPeriod::Monthly);
+
+        serialized["billing_period"] = serde_json::json!("yearly");
+        let yearly: Account = serde_json::from_value(serialized).unwrap();
+        assert_eq!(yearly.billing_period, BillingPeriod::Yearly);
     }
 
     #[test]

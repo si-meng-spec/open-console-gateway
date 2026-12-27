@@ -34,7 +34,8 @@ use crate::destination_projection;
 use crate::dynamic::DynamicProviderRuntime;
 use crate::models::{
     AccountCustomConfigInput, AccountModelCapabilityInput, AccountSetupStep as ModelSetupStep,
-    AccountType as ModelAccountType, normalize_account_notes, normalize_purchase_date,
+    AccountType as ModelAccountType, BillingPeriod as ModelBillingPeriod, normalize_account_notes,
+    normalize_purchase_date,
 };
 use crate::platform::{PlatformKind, PortablePlatformAccount, PortablePlatformLink};
 use crate::provider::{
@@ -232,6 +233,7 @@ pub(super) fn export_new_model(
         let mut portable = PortableCredential::from(credential);
         portable.purpose = Some(purpose.to_string());
         if let Some(extra) = extra {
+            portable.billing_period = extra.billing_period.clone();
             portable.username = extra.username.clone();
             portable.provider_id = extra.provider_id.clone();
             portable.account_type = extra.account_type.clone();
@@ -1806,6 +1808,24 @@ fn validated_accounts_from_credentials(
             }
             _ => String::new(),
         };
+        let billing_period = match credential.billing_period.as_deref() {
+            None | Some("") => ModelBillingPeriod::Monthly,
+            Some(value) => ModelBillingPeriod::parse(value).ok_or_else(|| {
+                TransferError::Invalid(format!(
+                    "credential `{}` has an invalid billing period",
+                    credential.id
+                ))
+            })?,
+        };
+        if billing_period == ModelBillingPeriod::Yearly
+            && !ocg_domain::destination::sealed_plan(&provider_id)
+                .is_some_and(|plan| plan.expiry_cadence.is_some())
+        {
+            return Err(TransferError::Invalid(format!(
+                "credential `{}` cannot use yearly billing with its Plan",
+                credential.id
+            )));
+        }
         let notes = match credential.notes.as_deref() {
             Some(value) => normalize_account_notes(value).map_err(|_| {
                 TransferError::Invalid(format!("credential `{}` has invalid notes", credential.id))
@@ -1891,6 +1911,7 @@ fn validated_accounts_from_credentials(
             account_type,
             setup_step,
             purchase_date,
+            billing_period,
             expires_on: String::new(),
             notes,
             verification_status,
@@ -2055,6 +2076,7 @@ fn portable_observer_credential(
         quota_pool_id: None,
         onboarding_task: None,
         purchase_date: None,
+        billing_period: None,
         identity_id: row.identity_id.clone(),
         identity_label: None,
         identity_confidence: None,

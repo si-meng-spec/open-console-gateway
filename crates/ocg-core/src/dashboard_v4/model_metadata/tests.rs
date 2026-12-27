@@ -63,6 +63,7 @@ impl Fixture {
         })
         .unwrap();
         db.create_account(&Account {
+            billing_period: Default::default(),
             id: format!("{label}-account"),
             provider_id: provider_id.clone(),
             credential_kind: CredentialKind::ApiKey,

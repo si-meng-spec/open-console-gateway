@@ -88,6 +88,7 @@ fn shadow_counts(db: &Database) -> [i64; 4] {
 fn account(id: &str, provider_id: &str) -> Account {
     let plan = builtin_provider(provider_id);
     Account {
+        billing_period: Default::default(),
         id: id.into(),
         provider_id: provider_id.into(),
         credential_kind: plan
@@ -943,6 +944,7 @@ fn v53_leftover_custom_tables_are_gone_and_projection_stays_secret_free() {
     db.update_account(
         "go-v52",
         &crate::models::AccountUpdate {
+            billing_period: None,
             name: None,
             username: None,
             password: None,

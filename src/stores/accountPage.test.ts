@@ -179,7 +179,7 @@ test("a partial refresh commits the new observation and preserves last-good bill
   const store = setup(); const row = pageRow("selected");
   row.account = { id: "selected", name: "Synthetic", accountType: "key", credentialKind: "api_key", quotaScope: "key",
     providerId: "synthetic", enabled: true, planRoutable: true, setupStep: "ready", username: null, notes: null,
-    createdAt: "2026-10-07T00:00:00Z", updatedAt: "2026-10-07T00:00:00Z", purchaseDate: "", expiresOn: "",
+    createdAt: "2026-10-07T00:00:00Z", updatedAt: "2026-10-07T00:00:00Z", purchaseDate: "", billingPeriod: "monthly", expiresOn: "",
     cooldown5hUntil: null, cooldownFreeUntil: null, cooldownGenericUntil: null, cooldownMonthUntil: null, cooldownUntil: null,
     cooldownWeekUntil: null, authError: null, connectionVerifiedAt: null, lastError: null, modelCapabilityCount: 0,
     ollamaBillingTier: null, processGeneration: 1, revision: 1, usageSyncLastSuccessAt: null, usageSyncNextAllowedAt: null,

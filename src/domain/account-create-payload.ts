@@ -1,4 +1,4 @@
-import type { AccountInput } from "../api/dashboard.ts";
+import type { AccountBillingPeriod, AccountInput } from "../api/dashboard.ts";
 import type { PlanDefinition } from "./plans.ts";
 import {
   CustomCapabilityError,
@@ -20,6 +20,7 @@ export interface AccountCreateFormValues {
   username?: string;
   key: string;
   purchase_date?: string;
+  billing_period?: AccountBillingPeriod;
   notes?: string;
   endpoint_url?: string;
   upstream_protocol?: UpstreamProtocol;
@@ -102,6 +103,7 @@ export function buildCreateAccountPayload(
   if (username) payload.username = username;
   const purchaseDate = trimOptional(values.purchase_date);
   if (purchaseDate) payload.purchase_date = purchaseDate;
+  if (values.billing_period) payload.billing_period = values.billing_period;
   const notes = trimOptional(values.notes);
   if (notes) payload.notes = notes;
 

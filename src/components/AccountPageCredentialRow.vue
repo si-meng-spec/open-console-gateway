@@ -27,6 +27,17 @@
         <div class="purchase-date-popover">
           <LazyDatePicker v-model:formatted-value="purchaseDraft" value-format="yyyy-MM-dd" type="date" clearable
             :is-date-disabled="isDateDisabled" :aria-label="t('购买日期')" />
+          <div v-if="row.account" class="purchase-date-popover__period">
+            <span class="purchase-date-popover__label">{{ t('购买周期') }}</span>
+            <n-select
+              :value="row.account.billingPeriod ?? DEFAULT_ACCOUNT_BILLING_PERIOD"
+              :options="billingPeriodOptions"
+              size="small"
+              :disabled="pending"
+              :aria-label="t('购买周期')"
+              @update:value="commitBillingPeriod"
+            />
+          </div>
           <div class="purchase-date-popover__actions">
             <n-button size="small" :disabled="pending || row.account?.purchaseDate === localDateString(now)"
               @click="commitPurchaseToday">{{ t('更新到今天') }}</n-button>
@@ -81,9 +92,15 @@
 
 <script setup lang="ts">
 import { computed, defineAsyncComponent, onActivated, onDeactivated, onMounted, onUnmounted, ref, watch } from "vue";
-import { NButton, NDropdown, NIcon, NPopover, NSpin, NSwitch, NTag } from "naive-ui";
+import { NButton, NDropdown, NIcon, NPopover, NSelect, NSpin, NSwitch, NTag } from "naive-ui";
 import { EditOutlined, HolderOutlined, MoreOutlined, ReloadOutlined } from "@vicons/antd";
 import type { AccountPageRow } from "../api/pages.ts";
+import type { AccountBillingPeriod } from "../api/dashboard.ts";
+import {
+  ACCOUNT_BILLING_PERIOD_KEYS,
+  ACCOUNT_BILLING_PERIODS,
+  DEFAULT_ACCOUNT_BILLING_PERIOD,
+} from "../domain/account-billing.ts";
 import { ACCOUNT_PAGE_ACTION_KEYS, ACCOUNT_PAGE_STATUS_KEYS, accountPageActionKey, accountPageCooldown,
   accountPageRowId, accountPageStatus, accountPageTagType, pageAction } from "../domain/account-page.ts";
 import { MANAGED_STEP_LABEL_KEYS, accountExpiry, cooldownRemainingUntil } from "../domain/account-display.ts";
@@ -103,6 +120,7 @@ const LazyDatePicker = defineAsyncComponent(() => import("./LazyDatePicker.vue")
 
 const props = defineProps<{ row: AccountPageRow; now: number; pending?: boolean; refreshState?: "queued" | "running"; manualReceipt?: QuotaWindowsView | null; cpaStatus?: CpaCardStatus | null }>();
 const emit = defineEmits<{ action: [key: string]; "update-purchase-date": [date: string];
+  "update-billing-period": [period: AccountBillingPeriod];
   "prepare-calibration": []; "order-keydown": [event: KeyboardEvent]; visible: [id: string, visible: boolean] }>();
 const name = computed(() => props.row.account?.name ?? props.row.credential.name);
 const platformFigure = computed(() => {
@@ -139,12 +157,22 @@ function openCalibration(open: boolean): void { calibrationOpen.value = open; if
 const purchaseOpen = ref(false);
 const purchaseDraft = ref<string | null>(null);
 const expiryText = computed(() => accountExpiryText(accountExpiry({ expires_on: props.row.account?.expiresOn ?? "" }, props.now)));
+const billingPeriodOptions = computed(() => ACCOUNT_BILLING_PERIODS.map((value) => ({
+  value,
+  label: t(ACCOUNT_BILLING_PERIOD_KEYS[value]),
+})));
 const canSavePurchase = computed(() => !!purchaseDraft.value && purchaseDraft.value <= localDateString(props.now)
   && purchaseDraft.value !== props.row.account?.purchaseDate && !props.pending);
 function openPurchase(open: boolean): void { purchaseOpen.value = open; if (open) purchaseDraft.value = props.row.account?.purchaseDate || localDateString(props.now); }
 function isDateDisabled(at: number): boolean { return localDateString(at) > localDateString(props.now); }
 function commitPurchase(): void { if (canSavePurchase.value && purchaseDraft.value) { emit("update-purchase-date", purchaseDraft.value); purchaseOpen.value = false; } }
 function commitPurchaseToday(): void { if (!props.pending) { emit("update-purchase-date", localDateString(props.now)); purchaseOpen.value = false; } }
+function commitBillingPeriod(period: AccountBillingPeriod): void {
+  if (props.pending || !props.row.account) return;
+  if (period === (props.row.account.billingPeriod ?? DEFAULT_ACCOUNT_BILLING_PERIOD)) return;
+  emit("update-billing-period", period);
+  purchaseOpen.value = false;
+}
 
 const rowElement = ref<HTMLElement | null>(null);
 let observer: IntersectionObserver | null = null;
@@ -170,6 +198,8 @@ watch(() => props.row.credential.id, (_id, previous) => { emit("visible", previo
 .billing-panel { display: grid; gap: var(--ocg-space-sm); min-width: 0; }
 .purchase-date-popover { display: grid; gap: var(--ocg-space-sm); width: min(280px, calc(100vw - 64px)); }
 .purchase-date-popover__actions { display: flex; justify-content: flex-end; gap: var(--ocg-space-sm); }
+.purchase-date-popover__period { display: grid; gap: var(--ocg-space-xs); }
+.purchase-date-popover__label { color: var(--ocg-muted); font-size: var(--ocg-font-xs); }
 .managed-pending { display: flex; align-items: center; justify-content: space-between; gap: var(--ocg-space-md); }
 .managed-pending p { font-size: var(--ocg-font-sm); color: var(--ocg-muted); margin: var(--ocg-space-xs) 0 0; }
 </style>

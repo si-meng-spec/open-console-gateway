@@ -218,6 +218,7 @@ fn seed_local_calibration(harness: &V3Harness, account_id: &str) {
         .calibrate_account_usage_snapshot(
             account_id,
             &AccountUsageCalibrationSnapshot {
+                monthly_resets_in_minutes: None,
                 rolling_percent: 15.0,
                 weekly_percent: 25.0,
                 monthly_percent: 35.0,
@@ -1019,6 +1020,7 @@ async fn dashboard_v3_refresh_key_cas_conflict_preserves_windows() {
                 .update_account(
                     &account_id,
                     &ocg_core::models::AccountUpdate {
+                        billing_period: None,
                         name: None,
                         username: None,
                         password: None,

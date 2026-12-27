@@ -426,6 +426,7 @@ fn test_state(label: &str) -> (PathBuf, CoreState) {
 
 fn ready_account(state: &CoreState, id: &str, key: &str) -> Account {
     Account {
+        billing_period: Default::default(),
         id: id.to_string(),
         provider_id: crate::provider::default_provider_id(),
 
@@ -811,6 +812,7 @@ async fn key_cas_leaves_windows_unchanged_when_account_changes() {
         db.calibrate_account_usage_snapshot(
             "acc-3",
             &AccountUsageCalibrationSnapshot {
+                monthly_resets_in_minutes: None,
                 rolling_percent: 11.0,
                 weekly_percent: 22.0,
                 monthly_percent: 33.0,
@@ -846,6 +848,7 @@ async fn key_cas_leaves_windows_unchanged_when_account_changes() {
             .update_account(
                 "acc-3",
                 &crate::models::AccountUpdate {
+                    billing_period: None,
                     name: None,
                     username: None,
                     password: None,
@@ -1053,6 +1056,7 @@ fn seed_high_usage(state: &CoreState, account_id: &str) {
         .calibrate_account_usage_snapshot(
             account_id,
             &AccountUsageCalibrationSnapshot {
+                monthly_resets_in_minutes: None,
                 rolling_percent: 90.0,
                 weekly_percent: 20.0,
                 monthly_percent: 10.0,
@@ -1653,6 +1657,7 @@ impl FakeUsageHost {
 
     fn insert_ready_go(&self, id: &str, key: &str) {
         let account = Account {
+            billing_period: Default::default(),
             id: id.to_string(),
             provider_id: crate::provider::default_provider_id(),
 

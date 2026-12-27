@@ -44,6 +44,7 @@ fn account(
 ) -> Account {
     let cipher: Arc<dyn KeyCipher + Send + Sync> = Arc::new(StaticKeyCipher::new("test"));
     Account {
+        billing_period: Default::default(),
         id: id.into(),
         provider_id: provider_id.into(),
 

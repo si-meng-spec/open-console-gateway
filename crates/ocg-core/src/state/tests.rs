@@ -360,6 +360,7 @@ fn startup_finishes_reset_profile_journal_without_restoring_cookies() {
     let cipher: Arc<dyn KeyCipher + Send + Sync> = Arc::new(StaticKeyCipher::new("state-test"));
     let now = chrono::Utc::now();
     let account = Account {
+        billing_period: Default::default(),
         id: "existing-account".into(),
         provider_id: crate::provider::default_provider_id(),
 
@@ -487,6 +488,7 @@ fn routing_test_account(
     id: &str,
 ) -> crate::models::Account {
     crate::models::Account {
+        billing_period: Default::default(),
         id: id.into(),
         provider_id: crate::provider::default_provider_id(),
         credential_kind: crate::provider::default_credential_kind(),

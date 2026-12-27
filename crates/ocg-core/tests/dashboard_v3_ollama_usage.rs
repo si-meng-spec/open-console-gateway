@@ -55,6 +55,7 @@ fn base_ollama_account(id: &str) -> Account {
     let now = Utc::now();
     let cipher = StaticKeyCipher::new("v3-contract");
     Account {
+        billing_period: Default::default(),
         id: id.into(),
         provider_id: OLLAMA_PROVIDER_ID.into(),
         credential_kind: ocg_core::provider::default_credential_kind(),

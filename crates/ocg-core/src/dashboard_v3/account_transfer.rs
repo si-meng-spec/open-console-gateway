@@ -34,8 +34,9 @@ use crate::db::identity::{
 use crate::db::{AccountImportRecord, NodeImportRecord};
 use crate::models::{
     Account as ModelAccount, AccountCustomConfigInput, AccountModelCapabilityInput,
-    AccountSetupStep as ModelSetupStep, AccountType as ModelAccountType, AppConfig, SubGatewayKey,
-    normalize_account_notes, normalize_purchase_date,
+    AccountSetupStep as ModelSetupStep, AccountType as ModelAccountType, AppConfig,
+    BillingPeriod as ModelBillingPeriod, SubGatewayKey, normalize_account_notes,
+    normalize_purchase_date,
 };
 use ocg_domain::credential::ModelScope;
 use ocg_domain::dynamic::{DynamicAuthKind, DynamicModelMapping, DynamicProviderDefinition};
@@ -560,6 +561,7 @@ struct ValidatedAccount {
     account_type: ModelAccountType,
     setup_step: ModelSetupStep,
     purchase_date: String,
+    billing_period: ModelBillingPeriod,
     expires_on: String,
     notes: Option<String>,
     verification_status: ConnectionVerificationStatus,
@@ -850,6 +852,7 @@ async fn import_accounts_inner(
             setup_step: account.setup_step,
             referral_code: None,
             purchase_date: account.purchase_date.clone(),
+            billing_period: account.billing_period,
             expires_on: account.expires_on.clone(),
             cooldown_until: account.cooldowns.until,
             cooldown_generic_until: account.cooldowns.generic,
@@ -1928,6 +1931,7 @@ fn validate_payload(payload: PortablePayload) -> Result<ValidatedMigration, Tran
             account_type,
             setup_step,
             purchase_date,
+            billing_period: ModelBillingPeriod::Monthly,
             expires_on: account.expires_on.clone(),
             notes,
             verification_status,

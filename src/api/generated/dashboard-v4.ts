@@ -276,6 +276,11 @@ export type ProtocolDto = "chat_completions" | "responses" | "messages";
  */
 export type AccountType = "key" | "managed";
 /**
+ * Account-level purchase period. New clients may omit it; the server defaults
+ * to monthly, matching every account created before this field existed.
+ */
+export type AccountBillingPeriod = "monthly" | "yearly";
+/**
  * Wire identity matching V2 `api_key` / `none`.
  */
 export type AccountCredentialKind = "api_key" | "none";
@@ -813,6 +818,7 @@ export interface HttpProtocolRouteDto {
 export interface AccountSummary {
   accountType: AccountType;
   authError: string | null;
+  billingPeriod: AccountBillingPeriod;
   connectionVerifiedAt: string | null;
   cooldown5hUntil: string | null;
   cooldownFreeUntil: string | null;
@@ -1289,6 +1295,7 @@ export interface AccountPageDetail {
 export interface Account {
   accountType: AccountType;
   authError: string | null;
+  billingPeriod: AccountBillingPeriod;
   connectionVerifiedAt: string | null;
   cooldown5hUntil: string | null;
   cooldownFreeUntil: string | null;

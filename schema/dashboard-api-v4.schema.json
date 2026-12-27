@@ -14,6 +14,9 @@
             "null"
           ]
         },
+        "billingPeriod": {
+          "$ref": "#/$defs/AccountBillingPeriod"
+        },
         "connectionVerifiedAt": {
           "type": [
             "string",
@@ -180,6 +183,7 @@
         "accountType",
         "setupStep",
         "purchaseDate",
+        "billingPeriod",
         "expiresOn",
         "cooldownUntil",
         "cooldownGenericUntil",
@@ -212,6 +216,14 @@
         "bearer",
         "x-api-key",
         "api-key"
+      ],
+      "type": "string"
+    },
+    "AccountBillingPeriod": {
+      "description": "Account-level purchase period. New clients may omit it; the server defaults\nto monthly, matching every account created before this field existed.",
+      "enum": [
+        "monthly",
+        "yearly"
       ],
       "type": "string"
     },
@@ -1106,6 +1118,9 @@
             "null"
           ]
         },
+        "billingPeriod": {
+          "$ref": "#/$defs/AccountBillingPeriod"
+        },
         "connectionVerifiedAt": {
           "type": [
             "string",
@@ -1260,6 +1275,7 @@
         "accountType",
         "setupStep",
         "purchaseDate",
+        "billingPeriod",
         "expiresOn",
         "cooldownUntil",
         "cooldownGenericUntil",

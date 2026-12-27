@@ -1077,6 +1077,7 @@ fn dynamic_provider_account(
         setup_step: crate::models::AccountSetupStep::Ready,
         referral_code: None,
         purchase_date: String::new(),
+        billing_period: Default::default(),
         expires_on: String::new(),
         cooldown_until: None,
         cooldown_generic_until: None,

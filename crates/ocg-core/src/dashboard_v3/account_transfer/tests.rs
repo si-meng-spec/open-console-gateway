@@ -1669,6 +1669,7 @@ fn empty_node_import() -> crate::db::NodeImportRecord {
 fn cpa_account() -> crate::models::Account {
     let now = chrono::Utc::now();
     crate::models::Account {
+        billing_period: Default::default(),
         id: crate::provider::CPA_ACCOUNT_ID.to_string(),
         provider_id: crate::provider::CPA_PROVIDER_ID.to_string(),
         credential_kind: crate::provider::CredentialKind::ApiKey,
@@ -2196,6 +2197,7 @@ fn seed_ab_accounts(label: &str) -> (std::path::PathBuf, crate::state::CoreState
         ),
     ] {
         db.create_account(&Account {
+            billing_period: Default::default(),
             id: id.into(),
             provider_id: provider.into(),
             credential_kind: CredentialKind::ApiKey,
@@ -2268,6 +2270,7 @@ fn import_validated_node(
         };
         record.accounts.push(crate::db::AccountImportRecord {
             account: crate::models::Account {
+                billing_period: Default::default(),
                 id,
                 provider_id: account.provider_id.clone(),
                 credential_kind: account.credential_kind,
@@ -3065,6 +3068,7 @@ fn goat_map(
 fn goat_model(id: &str, name: &str, key_cipher: String) -> crate::models::Account {
     let now = chrono::Utc::now();
     crate::models::Account {
+        billing_period: Default::default(),
         id: id.to_string(),
         provider_id: crate::provider::COMMAND_CODE_PROVIDER_ID.to_string(),
         credential_kind: crate::provider::CredentialKind::ApiKey,
@@ -3811,4 +3815,66 @@ fn malformed_goat_map_and_unsupported_transfer_write_no_rows() {
     });
 
     remove_transfer_state(state, dir);
+}
+
+#[test]
+fn portable_payload_roundtrips_yearly_billing_and_defaults_legacy_backups_to_monthly() {
+    use crate::models::BillingPeriod;
+
+    let (source_dir, source) = transfer_state("billing-period-roundtrip");
+    let id = "22222222-2222-4222-8222-222222222222";
+    {
+        let db = source.db.lock();
+        let mut account = goat_model(
+            id,
+            "Yearly plan",
+            source.encrypt_key("sk-billing-period").unwrap(),
+        );
+        account.purchase_date = "2024-02-29".into();
+        account.billing_period = BillingPeriod::Yearly;
+        db.create_account(&account).unwrap();
+    }
+    let (payload, _, _) = export_payload(&source).unwrap();
+    assert_eq!(
+        credential(&payload, id).billing_period.as_deref(),
+        Some("yearly")
+    );
+    let yearly_bundle = encrypt_payload(&payload, BUNDLE_PASSWORD).unwrap();
+    let validated = decrypt_and_validate(&yearly_bundle, BUNDLE_PASSWORD).unwrap();
+    let validated_account = validated
+        .accounts
+        .iter()
+        .find(|account| account.id.as_deref() == Some(id))
+        .unwrap();
+    assert_eq!(validated_account.billing_period, BillingPeriod::Yearly);
+
+    let (target_dir, target) = transfer_state("billing-period-roundtrip-yearly-target");
+    local_import(&target, BUNDLE_PASSWORD, &yearly_bundle).unwrap();
+    let stored = stored_account(&target, id);
+    assert_eq!(stored.billing_period, BillingPeriod::Yearly);
+    assert_eq!(stored.expires_on, "2025-02-28");
+
+    let mut legacy_payload = duplicate_payload(&payload);
+    for credential in &mut legacy_payload.credentials {
+        if credential.legacy_account_id == id {
+            credential.billing_period = None;
+        }
+    }
+    let legacy_bundle = encrypt_payload(&legacy_payload, BUNDLE_PASSWORD).unwrap();
+    let validated = decrypt_and_validate(&legacy_bundle, BUNDLE_PASSWORD).unwrap();
+    let legacy_account = validated
+        .accounts
+        .iter()
+        .find(|account| account.id.as_deref() == Some(id))
+        .unwrap();
+    assert_eq!(legacy_account.billing_period, BillingPeriod::Monthly);
+    let (legacy_target_dir, legacy_target) = transfer_state("billing-period-legacy-target");
+    local_import(&legacy_target, BUNDLE_PASSWORD, &legacy_bundle).unwrap();
+    let stored = stored_account(&legacy_target, id);
+    assert_eq!(stored.billing_period, BillingPeriod::Monthly);
+    assert_eq!(stored.expires_on, "2024-03-29");
+
+    remove_transfer_state(source, source_dir);
+    remove_transfer_state(target, target_dir);
+    remove_transfer_state(legacy_target, legacy_target_dir);
 }

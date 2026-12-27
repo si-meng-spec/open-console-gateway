@@ -102,6 +102,8 @@ pub(super) struct PortableCredential {
     pub onboarding_task: Option<DestinationOnboardingTaskDto>,
     pub purchase_date: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub billing_period: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub identity_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub identity_label: Option<String>,
@@ -288,6 +290,7 @@ impl From<&Credential> for PortableCredential {
                 .as_ref()
                 .map(DestinationOnboardingTaskDto::from),
             purchase_date: credential.purchase_date.clone(),
+            billing_period: None,
             identity_id: None,
             identity_label: None,
             identity_confidence: None,

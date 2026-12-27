@@ -1146,6 +1146,7 @@ mod tests {
         let state = state_with_snapshot();
         let now = chrono::Utc::now();
         let account = crate::models::Account {
+            billing_period: Default::default(),
             id: crate::provider::CPA_ACCOUNT_ID.to_string(),
             provider_id: crate::provider::CPA_PROVIDER_ID.to_string(),
 

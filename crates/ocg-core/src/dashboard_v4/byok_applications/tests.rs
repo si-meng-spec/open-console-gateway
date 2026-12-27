@@ -344,6 +344,7 @@ fn publish_models(state: &CoreState, ids: &[String]) {
         .lock()
         .create_account_with_contract(
             &Account {
+                billing_period: Default::default(),
                 id: "byok-custom".into(),
                 provider_id: CUSTOM_PROVIDER_ID.into(),
                 credential_kind: CredentialKind::ApiKey,

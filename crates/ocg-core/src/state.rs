@@ -2185,6 +2185,7 @@ impl crate::usage_sync::UsageSyncStore for Database {
                 monthly_percent: snapshot.monthly_percent,
                 rolling_resets_in_minutes: snapshot.rolling_resets_in_minutes,
                 weekly_resets_in_minutes: snapshot.weekly_resets_in_minutes,
+                monthly_resets_in_minutes: Some(snapshot.monthly_resets_in_minutes),
             },
             limits,
             crate::db::AccountUsageSyncSuccessMetadata {

@@ -31,7 +31,7 @@ pub struct DestinationSummary {
 pub struct AccountSummary {
     pub id: String, pub provider_id: String, pub credential_kind: AccountCredentialKind, pub quota_scope: AccountQuotaScope,
     pub name: String, pub username: Option<String>, pub enabled: bool, pub account_type: AccountType, pub setup_step: AccountSetupStep,
-    pub purchase_date: String, pub expires_on: String, pub cooldown_until: Option<String>, pub cooldown_generic_until: Option<String>,
+    pub purchase_date: String, pub billing_period: AccountBillingPeriod, pub expires_on: String, pub cooldown_until: Option<String>, pub cooldown_generic_until: Option<String>,
     pub cooldown_5h_until: Option<String>, pub cooldown_week_until: Option<String>, pub cooldown_month_until: Option<String>,
     pub cooldown_free_until: Option<String>, pub last_error: Option<String>, pub auth_error: Option<String>, pub notes: Option<String>,
     pub usage_sync_last_success_at: Option<String>, pub usage_sync_next_allowed_at: Option<String>, pub created_at: String,

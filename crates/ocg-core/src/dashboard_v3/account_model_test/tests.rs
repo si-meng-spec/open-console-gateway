@@ -30,6 +30,7 @@ fn state(tag: &str) -> (std::path::PathBuf, crate::state::CoreState) {
 fn custom_account(state: &crate::state::CoreState, id: &str, enabled: bool) -> Account {
     let now = Utc::now();
     Account {
+        billing_period: Default::default(),
         id: id.into(),
         provider_id: CUSTOM_PROVIDER_ID.into(),
         credential_kind: crate::provider::default_credential_kind(),
@@ -344,6 +345,7 @@ fn sealed_account_prepare_keeps_production_route_without_http_override() {
     let (dir, state) = state("sealed-go");
     let now = Utc::now();
     let account = Account {
+        billing_period: Default::default(),
         id: "go-account".into(),
         provider_id: OPENCODE_PROVIDER_ID.into(),
         credential_kind: crate::provider::default_credential_kind(),

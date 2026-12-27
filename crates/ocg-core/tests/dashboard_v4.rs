@@ -1101,6 +1101,7 @@ async fn v57_get_accounts_after_migrate_lists_reconstructed_identity_secret_free
         let db = Database::open(dir.clone()).unwrap();
         let now = Utc::now();
         db.create_account(&Account {
+            billing_period: Default::default(),
             id: "v57-go".into(),
             provider_id: OPENCODE_PROVIDER_ID.to_string(),
             credential_kind: default_credential_kind(),
@@ -1468,6 +1469,7 @@ async fn identities_redact_last_error_and_omit_when_cipher_is_unreadable() {
 
     let now = Utc::now();
     let broken = Account {
+        billing_period: Default::default(),
         id: "unreadable-last-error".into(),
         provider_id: OPENCODE_PROVIDER_ID.into(),
         credential_kind: default_credential_kind(),

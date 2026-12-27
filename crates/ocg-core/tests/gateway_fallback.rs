@@ -39,6 +39,7 @@ fn create_keyed_plan_account(
 ) {
     let now = Utc::now();
     let account = Account {
+        billing_period: Default::default(),
         id: id.to_string(),
         provider_id: provider_id.to_string(),
         credential_kind: ocg_core::provider::default_credential_kind(),
@@ -1580,6 +1581,7 @@ async fn manual_order_drives_fallback_while_ineligible_accounts_are_skipped() {
         db.update_account(
             "acct-4",
             &AccountUpdate {
+                billing_period: None,
                 name: None,
                 username: None,
                 password: None,
@@ -4170,6 +4172,7 @@ async fn cpa_fake_upstream_production_forwarding_uses_bearer_and_bypasses_global
     let (state, dir) = build_state(base_url.clone(), &[]);
     let now = Utc::now();
     let account = Account {
+        billing_period: Default::default(),
         id: CPA_ACCOUNT_ID.to_string(),
         provider_id: CPA_PROVIDER_ID.to_string(),
         credential_kind: CredentialKind::ApiKey,

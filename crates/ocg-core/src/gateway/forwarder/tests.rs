@@ -386,6 +386,7 @@ fn test_state(label: &str) -> (PathBuf, CoreState) {
 fn custom_account(state: &CoreState) -> Account {
     let now = Utc::now();
     Account {
+        billing_period: Default::default(),
         id: ACCOUNT.into(),
         provider_id: CUSTOM_PROVIDER_ID.into(),
         credential_kind: crate::provider::default_credential_kind(),

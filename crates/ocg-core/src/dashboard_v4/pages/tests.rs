@@ -170,6 +170,7 @@ fn fixture_at(a_url: &str, b_url: &str, preset: Option<&str>) -> Fixture {
         ("b1", "supplier-b"),
     ] {
         db.create_account(&Account {
+            billing_period: Default::default(),
             id: id.into(),
             provider_id: provider.into(),
             credential_kind: CredentialKind::ApiKey,

@@ -170,8 +170,10 @@ and profile are removed.
 
 `crates/ocg-core/src/db.rs` defines the SQLite schema, migrations, and
 queries. The current schema version and its history live in
-[storage-migration.md](storage-migration.md). The current schema is v66.
-v60 additively stores the
+[storage-migration.md](storage-migration.md). The current schema is v70.
+v70 additively stores `credentials.billing_period` (default `monthly`, optional
+`yearly`); expiry uses 1 or 12 natural months while the monthly quota reset
+remains independent. v60 additively stores the
 local per-Key recovery runtime column `credentials.quota_recovery_json`;
 portable export excludes it. Restart retains wait and backoff, not the
 probe lease. v66 additively stores nullable

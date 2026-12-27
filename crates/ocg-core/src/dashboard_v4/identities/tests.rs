@@ -69,6 +69,7 @@ fn expectation(state: &CoreState) -> MutationExpectation {
 fn sample_account(id: &str, provider_id: &str, key_cipher: String) -> Account {
     let now = Utc::now();
     Account {
+        billing_period: Default::default(),
         id: id.into(),
         provider_id: provider_id.into(),
         credential_kind: CredentialKind::ApiKey,

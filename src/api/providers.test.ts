@@ -346,6 +346,7 @@ function zenFreeAccountDto(overrides: Record<string, unknown> = {}) {
     revision: 12,
     processGeneration: 42,
     purchaseDate: "2026-01-01",
+    billingPeriod: "monthly",
     expiresOn: "2026-02-01",
     cooldownUntil: null,
     cooldownGenericUntil: null,

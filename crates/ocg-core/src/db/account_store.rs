@@ -120,7 +120,12 @@ pub(crate) fn get_account_on(conn: &Connection, id: &str) -> Result<Option<Accou
     );
     let mut stmt = conn.prepare(&sql)?;
     let account = stmt.query_row([id], account_from_row).optional()?;
-    Ok(account)
+    account
+        .map(|mut account| {
+            hydrate_billing_period(conn, &mut account)?;
+            Ok(account)
+        })
+        .transpose()
 }
 
 /// Keep inference-credential projection columns aligned with the live account
@@ -252,7 +257,37 @@ pub(crate) fn list_accounts_on(conn: &Connection) -> Result<Vec<Account>> {
     );
     let mut stmt = conn.prepare(&sql)?;
     let rows = stmt.query_map([], account_from_row)?;
-    rows.collect::<Result<Vec<_>, _>>().map_err(Into::into)
+    let mut accounts = rows.collect::<rusqlite::Result<Vec<_>>>()?;
+    for account in &mut accounts {
+        hydrate_billing_period(conn, account)?;
+    }
+    Ok(accounts)
+}
+
+/// v70 adds billing_period after older migrations may already have read
+/// accounts. Load it separately so pre-v70 rewrites keep their original SQL
+/// while runtime account reads still see the selected period.
+pub(crate) fn hydrate_billing_period(conn: &Connection, account: &mut Account) -> Result<()> {
+    let source = account_row_source(conn)?;
+    if !table_has_column(conn, source.table, "billing_period")? {
+        account.billing_period = BillingPeriod::Monthly;
+        return Ok(());
+    }
+    let sql = format!(
+        "SELECT billing_period FROM {} WHERE {} = ?1",
+        source.table, source.id_col
+    );
+    let raw: Option<String> = conn
+        .query_row(&sql, [&account.id], |row| row.get::<_, Option<String>>(0))
+        .optional()?
+        .flatten();
+    account.billing_period = raw
+        .as_deref()
+        .and_then(BillingPeriod::parse)
+        .unwrap_or_default();
+    account.expires_on =
+        purchase_period_expires_on(&account.purchase_date, account.billing_period)?;
+    Ok(())
 }
 
 fn account_select_sql(table: &str) -> &'static str {
@@ -616,6 +651,21 @@ fn insert_account_columns_at(
             ],
         )?;
     }
+    // The v70 column is added after legacy migrations; runtime writes always
+    // see it. Updating separately keeps old-schema migration fixtures working
+    // while preserving default-monthly behavior for pre-v70 inserts.
+    if table_has_column(conn, "credentials", "billing_period")? {
+        conn.execute(
+            "UPDATE credentials SET billing_period = ?2 WHERE legacy_account_id = ?1",
+            params![account.id, account.billing_period.as_str()],
+        )?;
+    }
+    if table_exists(conn, "accounts")? && table_has_column(conn, "accounts", "billing_period")? {
+        conn.execute(
+            "UPDATE accounts SET billing_period = ?2 WHERE id = ?1",
+            params![account.id, account.billing_period.as_str()],
+        )?;
+    }
     Ok(())
 }
 
@@ -831,6 +881,7 @@ pub(crate) struct CredentialRowExtras {
     pub subscription_source: Option<String>,
     pub subscription_expires_on: Option<String>,
     pub grants_initialized: Option<i32>,
+    pub billing_period: Option<String>,
 }
 
 pub(crate) fn snapshot_credential_extras(
@@ -932,12 +983,25 @@ pub(crate) fn snapshot_credential_extras(
             subscription_source: row.get(37)?,
             subscription_expires_on: row.get(38)?,
             grants_initialized: row.get(39)?,
+            billing_period: None,
         })
     })?;
     let mut map = HashMap::new();
     for row in rows {
         let extra = row?;
         map.insert(extra.legacy_account_id.clone(), extra);
+    }
+    if table_has_column(conn, "credentials", "billing_period")? {
+        let mut stmt = conn.prepare("SELECT legacy_account_id, billing_period FROM credentials")?;
+        let rows = stmt.query_map([], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, Option<String>>(1)?))
+        })?;
+        for row in rows {
+            let (id, period) = row?;
+            if let Some(extra) = map.get_mut(&id) {
+                extra.billing_period = period;
+            }
+        }
     }
     Ok(map)
 }
@@ -952,6 +1016,7 @@ pub(crate) fn restore_credential_extras(
     let has_v52 = table_has_column(conn, "credentials", "provider_id")?;
     let has_link = table_has_column(conn, "credentials", "group_json")?;
     let has_v57 = table_has_column(conn, "credentials", "binding_id")?;
+    let has_billing_period = table_has_column(conn, "credentials", "billing_period")?;
     for extra in extras.values() {
         if has_v52 {
             conn.execute(
@@ -1064,6 +1129,12 @@ pub(crate) fn restore_credential_extras(
                     extra.key_cipher,
                     extra.password_cipher,
                 ],
+            )?;
+        }
+        if has_billing_period && extra.billing_period.is_some() {
+            conn.execute(
+                "UPDATE credentials SET billing_period = COALESCE(?2, billing_period) WHERE legacy_account_id = ?1",
+                params![extra.legacy_account_id, extra.billing_period],
             )?;
         }
     }

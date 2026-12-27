@@ -2230,6 +2230,7 @@ mod catalog_refresh_account_tests {
     ) -> Account {
         let now = Utc::now();
         Account {
+            billing_period: Default::default(),
             id: id.to_string(),
             provider_id: OPENCODE_PROVIDER_ID.to_string(),
             credential_kind: CredentialKind::ApiKey,

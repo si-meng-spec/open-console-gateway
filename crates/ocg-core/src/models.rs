@@ -7,7 +7,7 @@ use serde_json::Value;
 use crate::provider::{ConnectionVerificationStatus, OPENCODE_GO_BASE_URL, UpstreamProtocolKind};
 
 pub use ocg_domain::account::{
-    Account, AccountSetupStep, AccountType, DEFAULT_INFERENCE_BINDING_ENABLED,
+    Account, AccountSetupStep, AccountType, BillingPeriod, DEFAULT_INFERENCE_BINDING_ENABLED,
     NEW_READY_KEY_ACCOUNT_ENABLED, UpstreamChannel,
 };
 
@@ -24,6 +24,8 @@ pub struct AccountUpdate {
     pub referral_code: Option<String>,
     #[serde(alias = "recharge_date")]
     pub purchase_date: Option<String>,
+    #[serde(default)]
+    pub billing_period: Option<BillingPeriod>,
     #[serde(default)]
     pub notes: Option<String>,
 }
@@ -205,31 +207,68 @@ pub fn normalize_purchase_date(value: &str) -> Result<String, PurchaseDateError>
     Ok(normalized)
 }
 
-/// Calculates the natural-month expiry date, clamping to the target month's last day.
-pub fn purchase_expires_on(value: &str) -> Result<String, PurchaseDateError> {
+/// Adds natural months to a canonical date, clamping to each target month's last day.
+pub fn add_months_clamped(value: &str, months: u32) -> Result<String, PurchaseDateError> {
     let normalized = normalize_purchase_date(value)?;
     let purchase =
         NaiveDate::parse_from_str(&normalized, "%Y-%m-%d").map_err(|_| PurchaseDateError)?;
-    let (target_year, target_month) = next_month(purchase.year(), purchase.month())?;
-    let (following_year, following_month) = next_month(target_year, target_month)?;
+    add_months_date(purchase, months).map(format_date)
+}
+
+fn add_months_date(purchase: NaiveDate, months: u32) -> Result<NaiveDate, PurchaseDateError> {
+    let total_month =
+        i64::from(purchase.year()) * 12 + i64::from(purchase.month() - 1) + i64::from(months);
+    let target_year = i32::try_from(total_month.div_euclid(12)).map_err(|_| PurchaseDateError)?;
+    let target_month = (total_month.rem_euclid(12) + 1) as u32;
+    let (following_year, following_month) = if target_month == 12 {
+        (target_year.checked_add(1).ok_or(PurchaseDateError)?, 1)
+    } else {
+        (target_year, target_month + 1)
+    };
     let target_last_day = NaiveDate::from_ymd_opt(following_year, following_month, 1)
         .and_then(|date| date.pred_opt())
         .ok_or(PurchaseDateError)?
         .day();
-    let expires = NaiveDate::from_ymd_opt(
+    NaiveDate::from_ymd_opt(
         target_year,
         target_month,
         purchase.day().min(target_last_day),
     )
-    .ok_or(PurchaseDateError)?;
-    Ok(format_date(expires))
+    .ok_or(PurchaseDateError)
 }
 
-fn next_month(year: i32, month: u32) -> Result<(i32, u32), PurchaseDateError> {
-    if month == 12 {
-        Ok((year.checked_add(1).ok_or(PurchaseDateError)?, 1))
-    } else {
-        Ok((year, month + 1))
+/// Calculates the natural-month expiry date, clamping to the target month's last day.
+pub fn purchase_expires_on(value: &str) -> Result<String, PurchaseDateError> {
+    add_months_clamped(value, BillingPeriod::Monthly.months())
+}
+
+/// Expiry implied by a purchase date and the account's selected billing period.
+pub fn purchase_period_expires_on(
+    value: &str,
+    period: BillingPeriod,
+) -> Result<String, PurchaseDateError> {
+    add_months_clamped(value, period.months())
+}
+
+/// The next monthly quota anchor strictly after `after`, preserving the
+/// purchase day (clamped to a shorter target month) on every roll. Expiry is a
+/// separate concept and never drives this schedule.
+pub fn next_monthly_anchor_after(
+    value: &str,
+    after: NaiveDate,
+) -> Result<NaiveDate, PurchaseDateError> {
+    let normalized = normalize_purchase_date(value)?;
+    let purchase =
+        NaiveDate::parse_from_str(&normalized, "%Y-%m-%d").map_err(|_| PurchaseDateError)?;
+    let month_delta = (after.year() - purchase.year()).max(0) * 12
+        + (after.month() as i32 - purchase.month() as i32);
+    let mut months = month_delta.max(0) as u32;
+    loop {
+        let candidate = add_months_date(purchase, months)?;
+        if candidate > after {
+            return Ok(candidate);
+        }
+        months = months.checked_add(1).ok_or(PurchaseDateError)?;
     }
 }
 
@@ -630,7 +669,8 @@ pub struct UsageWindow {
     /// 当周固定窗口的清零时刻；`None` 表示窗口尚未开始。
     #[serde(default)]
     pub resets_in_week: Option<DateTime<Utc>>,
-    /// 月窗口的到期时刻，固定为 `purchase_expires_on(purchase_date) 00:00`；`None` 表示账号无购买日期。
+    /// 月度配额下一次重置时刻：优先采用官方剩余分钟数，否则取购买日期锚点
+    /// 在当前时间之后的下一个本地零点；`None` 表示无法确定。
     #[serde(default)]
     pub resets_in_month: Option<DateTime<Utc>>,
 }

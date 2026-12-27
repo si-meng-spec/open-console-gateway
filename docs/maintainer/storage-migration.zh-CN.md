@@ -2,6 +2,12 @@
 
 # 存储与迁移
 
+## Schema v70 — 账号购买周期
+
+v70 增量添加 `billing_period TEXT NOT NULL DEFAULT 'monthly'` 到 `credentials`（以及存在遗留 `accounts` 表时同步添加）并写入 schema 版本 70。它接受 schema v69，重复打开幂等；既有行默认月付，因此不生成迁移前备份。取值为 `monthly` 或 `yearly`；到期日由购买日期加 1 或 12 个自然月推导，月度额度重置保持独立（上游提供重置分钟时优先使用，否则滚动到下一个购买日锚点本地零点）。便携账号数据携带可选购买周期以便导出/导入往返；旧备份省略该字段时按默认月付导入。
+
+v70 不会重写既有行或改动 Key 密文。旧二进制拒绝 schema v70；回退需恢复升级前完整数据目录。便携 payload 版本保持不变；schema 70 是内部存储版本，不是产品发布版本。
+
 ## Schema v69 — 持久化的逻辑请求读模型
 
 v69 新增两张派生表。`request_log_headers` 每个逻辑请求（`request_group_key`）保存一行预聚合结果：最新尝试的展示字段、逻辑状态、记录行数、尝试次数与 Token 汇总。`request_log_attempt_facets` 每个 `forward_logs` 尝试保存一行，记录 Key、服务商、账号、路由账号、凭证账号、请求 ID 和模型身份字段。身份筛选从同一行 facets 找出匹配的 request key，保留“同一次尝试同时满足”的规则；状态、时间、排序、汇总和分页再读取头表。命中后该逻辑请求仍统计全部尝试。
@@ -113,7 +119,7 @@ GUI 或 CLI 启动时会原地执行 SQLite 迁移。打开新版二进制前：
 
 ## Schema v27 与 pre-v3 快照
 
-`CURRENT_SCHEMA_VERSION = 69`（`crates/ocg-core/src/db.rs`）。下文保留 v1–v57 的历史迁移细节。v58 新增 `destinations.model_resolution`，回填 `adapter_defined` / `public_only` / `public_and_upstream`，把遗留 Custom 目的地改为不限制凭据数量，保留全部目的地与凭据 ID，并在修改非全新规范 v57 源之前写入经校验的 pre-v58 SQLite 备份。v60 增量保存 `credentials.quota_recovery_json`（见上文）。v66 增量保存 `credentials.goat_plan_cooldowns_json`（见上文）。v68 将转发日志 Key 索引替换为 Key 候选预过滤使用的 `(client_key_id, request_group_key)` 复合索引（见上文）。v69 新增持久化逻辑请求头表和尝试 facets，执行回填，并通过同步的 forward-log 触发器持续维护（见上文）。
+`CURRENT_SCHEMA_VERSION = 70`（`crates/ocg-core/src/db.rs`）。下文保留 v1–v57 的历史迁移细节。v58 新增 `destinations.model_resolution`，回填 `adapter_defined` / `public_only` / `public_and_upstream`，把遗留 Custom 目的地改为不限制凭据数量，保留全部目的地与凭据 ID，并在修改非全新规范 v57 源之前写入经校验的 pre-v58 SQLite 备份。v60 增量保存 `credentials.quota_recovery_json`（见上文）。v66 增量保存 `credentials.goat_plan_cooldowns_json`（见上文）。v68 将转发日志 Key 索引替换为 Key 候选预过滤使用的 `(client_key_id, request_group_key)` 复合索引（见上文）。v69 新增持久化逻辑请求头表和尝试 facets，执行回填，并通过同步的 forward-log 触发器持续维护（见上文）。v70 增量保存 `credentials.billing_period`，既有行默认 `monthly`（见上文）。
 
 ## Schema v45 — 身份 / 凭据 / 绑定附属表
 

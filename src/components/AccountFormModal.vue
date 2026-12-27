@@ -107,6 +107,18 @@
         </n-form-item>
 
         <n-form-item
+          v-if="hasField('purchase_date')"
+          path="billingPeriod"
+          :label="t('购买周期')"
+        >
+          <n-select
+            v-model:value="form.billingPeriod"
+            :options="billingPeriodOptions"
+            :aria-label="t('购买周期')"
+          />
+        </n-form-item>
+
+        <n-form-item
           v-if="hasField('key')"
           path="key"
           :label="t('API Key')"
@@ -319,11 +331,16 @@ import {
   NSelect,
   NSpace,
 } from "naive-ui";
-import { dashboardApi, type Account, type AccountInput, type AccountProtocol } from "../api/dashboard";
+import { dashboardApi, type Account, type AccountBillingPeriod, type AccountInput, type AccountProtocol } from "../api/dashboard";
 import { providerApi, type ProviderDefinitionView } from "../api/providers.ts";
 import type { ProviderCatalogEntry, ProviderCatalogFormField } from "../api/providers.ts";
 import { t } from "../i18n/index.ts";
 import { localDateString } from "../domain/account-lifecycle.ts";
+import {
+  ACCOUNT_BILLING_PERIOD_KEYS,
+  ACCOUNT_BILLING_PERIODS,
+  DEFAULT_ACCOUNT_BILLING_PERIOD,
+} from "../domain/account-billing.ts";
 import { findCatalogEntry, planFamilyLabel, planForAccount } from "../domain/plans.ts";
 import type { PlanDefinition } from "../domain/plans.ts";
 import { platformInferenceEndpoint } from "../domain/platform-accounts.ts";
@@ -360,6 +377,7 @@ export type AccountFormPayload = {
   key?: string;
   provider_id?: string;
   purchase_date?: string;
+  billing_period?: AccountBillingPeriod;
   notes: string;
   ollama_billing_tier?: "pro" | "max" | "team";
 };
@@ -369,6 +387,7 @@ type FormModel = {
   username: string;
   key: string;
   purchaseDate: number | null;
+  billingPeriod: AccountBillingPeriod;
   notes: string;
   endpointUrl: string;
   upstreamProtocol: AccountProtocol | null;
@@ -488,6 +507,10 @@ const ollamaBillingOptions = [
 ];
 const ollamaPaidTier = computed(() => form.value.ollamaBillingTier !== null);
 const isDynamicPlan = computed(() => effectivePlan.value?.dynamic === true);
+const billingPeriodOptions = computed(() => ACCOUNT_BILLING_PERIODS.map((value) => ({
+  value,
+  label: t(ACCOUNT_BILLING_PERIOD_KEYS[value]),
+})));
 
 const catalogEntry = computed<ProviderCatalogEntry | undefined>(() => {
   const plan = effectivePlan.value;
@@ -740,6 +763,7 @@ function blankForm(): FormModel {
     username: "",
     key: "",
     purchaseDate: timestampFromLocalDate(localDateString()) ?? Date.now(),
+    billingPeriod: DEFAULT_ACCOUNT_BILLING_PERIOD,
     notes: "",
     endpointUrl: "",
     upstreamProtocol: "chat_completions",
@@ -761,6 +785,7 @@ function formFromAccount(account: Account): FormModel {
     username: account.username,
     key: "",
     purchaseDate: timestampFromLocalDate(account.purchase_date),
+    billingPeriod: account.billing_period ?? DEFAULT_ACCOUNT_BILLING_PERIOD,
     notes: account.notes ?? "",
     endpointUrl: account.custom_config?.endpoint_url ?? "",
     upstreamProtocol: account.custom_config?.upstream_protocol ?? "chat_completions",
@@ -872,6 +897,7 @@ async function handleSave() {
       // Only catalog-declared subscription plans own a monthly purchase date.
       // Hidden form defaults must never reset other account types.
       payload.purchase_date = form.value.purchaseDate === null ? undefined : localDateString(form.value.purchaseDate);
+      payload.billing_period = form.value.billingPeriod;
     }
     if (form.value.key.trim()) {
       payload.key = form.value.key.trim();
@@ -899,6 +925,7 @@ async function handleSave() {
     values.purchase_date = form.value.purchaseDate === null
       ? undefined
       : localDateString(form.value.purchaseDate);
+    values.billing_period = form.value.billingPeriod;
   }
   // The form model keeps a default Custom protocol so that opening the Custom
   // plan is convenient. Do not leak that hidden field into sealed built-in

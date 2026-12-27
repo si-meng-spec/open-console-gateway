@@ -2242,6 +2242,7 @@ fn v52_migrates_v51_fixture_and_drops_accounts() {
     db.update_account(
         "v51-keyed",
         &AccountUpdate {
+            billing_period: None,
             name: None,
             username: None,
             password: None,
@@ -3907,6 +3908,7 @@ fn mutation_then_reopen_keeps_reconstructed_account_and_credential_secrets() {
     db.update_account(
         "mutate-go",
         &AccountUpdate {
+            billing_period: None,
             name: Some("Mutated".into()),
             username: None,
             password: None,
@@ -6603,6 +6605,7 @@ fn reverse_current_to_v26(dir: &Path) {
 
 fn account(id: &str) -> Account {
     Account {
+        billing_period: Default::default(),
         id: id.into(),
         provider_id: default_provider_id(),
         credential_kind: default_credential_kind(),
@@ -7817,6 +7820,7 @@ fn zen_enabled_has_a_dedicated_writer_and_generic_update_is_rejected() {
         .expect("Zen singleton should exist");
 
     let generic = AccountUpdate {
+        billing_period: None,
         name: None,
         username: None,
         password: None,
@@ -8685,12 +8689,16 @@ fn month_window_accumulates_from_purchase_date_to_expires_on() {
     let reset = usage
         .resets_in_month
         .expect("month window reset should be purchase_date + 1 month");
-    let expected = DateTime::parse_from_rfc3339("2026-08-01T00:00:00+00:00")
+    let expected_day = next_monthly_anchor_after("2026-07-01", Local::now().date_naive())
+        .expect("next monthly anchor should exist");
+    let expected = Local
+        .from_local_datetime(&expected_day.and_hms_opt(0, 0, 0).unwrap())
+        .single()
         .unwrap()
         .with_timezone(&Utc);
-    assert!(
-        (reset - expected).num_seconds().abs() < 86400,
-        "expected ~2026-08-01, got {reset}"
+    assert_eq!(
+        reset, expected,
+        "the monthly reset must keep rolling forward"
     );
     assert_cost(usage_offset_row(&db, "monthly").4, 0.0);
 
@@ -8832,12 +8840,259 @@ fn calibrate_month_window_writes_offset_without_started_at() {
     let reset = usage
         .resets_in_month
         .expect("month window reset should be purchase_date + 1 month");
-    let expected = DateTime::parse_from_rfc3339("2026-08-01T00:00:00+00:00")
+    let expected_day = next_monthly_anchor_after("2026-07-01", Local::now().date_naive())
+        .expect("next monthly anchor should exist");
+    let expected = Local
+        .from_local_datetime(&expected_day.and_hms_opt(0, 0, 0).unwrap())
+        .single()
         .unwrap()
         .with_timezone(&Utc);
+    assert_eq!(
+        reset, expected,
+        "the monthly reset must keep rolling forward"
+    );
+
+    drop(db);
+    fs::remove_dir_all(dir).expect("test data dir should be removed");
+}
+
+#[test]
+fn yearly_billing_derives_twelve_month_expiry_across_reload_and_period_edits() {
+    use crate::models::BillingPeriod;
+
+    let dir = temp_data_dir("yearly-billing-period");
+    let db = Database::open(dir.clone()).expect("db should open");
+    let mut acct = account("yearly-plan");
+    acct.purchase_date = "2024-02-29".into();
+    acct.billing_period = BillingPeriod::Yearly;
+    db.create_account(&acct).expect("account should be created");
+
+    let stored = db
+        .get_account("yearly-plan")
+        .expect("account should load")
+        .expect("account should exist");
+    assert_eq!(stored.billing_period, BillingPeriod::Yearly);
+    assert_eq!(
+        stored.expires_on, "2025-02-28",
+        "yearly expiry adds twelve months and clamps a leap-day purchase date"
+    );
+
+    db.update_account(
+        "yearly-plan",
+        &AccountUpdate {
+            name: Some("yearly-plan-renamed".into()),
+            ..Default::default()
+        },
+        None,
+        None,
+    )
+    .expect("unrelated fields should update");
+    let unchanged = db
+        .get_account("yearly-plan")
+        .expect("account should load")
+        .expect("account should exist");
+    assert_eq!(unchanged.billing_period, BillingPeriod::Yearly);
+    assert_eq!(unchanged.expires_on, "2025-02-28");
+
+    db.update_account(
+        "yearly-plan",
+        &AccountUpdate {
+            billing_period: Some(BillingPeriod::Monthly),
+            ..Default::default()
+        },
+        None,
+        None,
+    )
+    .expect("billing period should update");
+    let monthly = db
+        .get_account("yearly-plan")
+        .expect("account should load")
+        .expect("account should exist");
+    assert_eq!(monthly.billing_period, BillingPeriod::Monthly);
+    assert_eq!(monthly.expires_on, "2024-03-29");
+
+    db.update_account(
+        "yearly-plan",
+        &AccountUpdate {
+            billing_period: Some(BillingPeriod::Yearly),
+            ..Default::default()
+        },
+        None,
+        None,
+    )
+    .expect("billing period should switch back to yearly");
+    drop(db);
+
+    let reopened = Database::open(dir.clone()).expect("db should reopen");
+    let persisted = reopened
+        .get_account("yearly-plan")
+        .expect("account should load")
+        .expect("account should exist");
+    assert_eq!(persisted.billing_period, BillingPeriod::Yearly);
+    assert_eq!(
+        persisted.expires_on, "2025-02-28",
+        "reload must derive expiry from the persisted yearly period, not default monthly"
+    );
+
+    crate::destination_projection::replace_persisted(&reopened)
+        .expect("projection rebuild should not fail")
+        .expect("projection rebuild should succeed");
+    let rebuilt = reopened
+        .get_account("yearly-plan")
+        .expect("account should load after projection rebuild")
+        .expect("account should survive projection rebuild");
+    assert_eq!(
+        rebuilt.billing_period,
+        BillingPeriod::Yearly,
+        "projection credential replacement must preserve billing_period"
+    );
+    assert_eq!(rebuilt.expires_on, "2025-02-28");
+
+    drop(reopened);
+    fs::remove_dir_all(dir).expect("test data dir should be removed");
+}
+
+#[test]
+fn v70_migration_adds_billing_period_defaulting_legacy_accounts_to_monthly() {
+    use crate::models::BillingPeriod;
+
+    let dir = temp_data_dir("v70-billing-migration");
+    let db = Database::open(dir.clone()).expect("db should open");
+    let mut acct = account("legacy-monthly");
+    acct.purchase_date = "2026-01-31".into();
+    db.create_account(&acct).expect("account should be created");
+    drop(db);
+
+    let raw = rusqlite::Connection::open(dir.join("data.sqlite")).expect("sqlite should open");
+    raw.execute("ALTER TABLE credentials DROP COLUMN billing_period", [])
+        .expect("pre-v70 credentials fixture should drop the new column");
+    if table_exists(&raw, "accounts").expect("accounts table should be detectable")
+        && table_has_column(&raw, "accounts", "billing_period")
+            .expect("accounts columns should be inspectable")
+    {
+        raw.execute("ALTER TABLE accounts DROP COLUMN billing_period", [])
+            .expect("pre-v70 accounts fixture should drop the new column");
+    }
+    raw.execute_batch(
+        "DELETE FROM schema_version; INSERT INTO schema_version (version) VALUES (69);",
+    )
+    .expect("fixture should report schema v69");
+    drop(raw);
+
+    let migrated = Database::open(dir.clone()).expect("v69 database should migrate to v70");
+    assert_eq!(schema_version_on(&migrated.conn).unwrap(), 70);
+    let stored = migrated
+        .get_account("legacy-monthly")
+        .expect("account should load")
+        .expect("account should exist");
+    assert_eq!(stored.billing_period, BillingPeriod::Monthly);
+    assert_eq!(
+        stored.expires_on, "2026-02-28",
+        "legacy rows without billing_period keep monthly expiry semantics"
+    );
+
+    migrated
+        .update_account(
+            "legacy-monthly",
+            &AccountUpdate {
+                billing_period: Some(BillingPeriod::Yearly),
+                ..Default::default()
+            },
+            None,
+            None,
+        )
+        .expect("migrated database should persist yearly billing");
+    let switched = migrated
+        .get_account("legacy-monthly")
+        .expect("account should load")
+        .expect("account should exist");
+    assert_eq!(switched.billing_period, BillingPeriod::Yearly);
+    assert_eq!(switched.expires_on, "2027-01-31");
+
+    drop(migrated);
+    fs::remove_dir_all(dir).expect("test data dir should be removed");
+}
+
+#[test]
+fn official_usage_month_reset_prefers_provider_minutes_then_falls_back_to_rolling_anchor() {
+    use crate::models::BillingPeriod;
+
+    let dir = temp_data_dir("official-month-reset-minutes");
+    let db = Database::open(dir.clone()).expect("db should open");
+    let mut acct = account("official-month");
+    acct.purchase_date = "2026-01-31".into();
+    acct.billing_period = BillingPeriod::Yearly;
+    db.create_account(&acct).expect("account should be created");
+    let limits = snapshot_limits();
+    let mut calibration = usage_calibration(10.0, 20.0, 30.0, 120, 1_200);
+    calibration.monthly_resets_in_minutes = Some(90);
+
+    let before = Utc::now();
+    let usage = db
+        .calibrate_account_usage_snapshot("official-month", &calibration, &limits)
+        .expect("calibrated snapshot should save");
+    let after = Utc::now();
+    let reset = usage
+        .resets_in_month
+        .expect("provider monthly reset minutes should produce a reset time");
     assert!(
-        (reset - expected).num_seconds().abs() < 86400,
-        "expected ~2026-08-01, got {reset}"
+        reset >= before + Duration::minutes(90) && reset <= after + Duration::minutes(90),
+        "monthly reset should use the provider's minutes instead of the purchase anchor: {reset}"
+    );
+    assert_eq!(
+        db.get_account("official-month")
+            .unwrap()
+            .unwrap()
+            .expires_on,
+        "2027-01-31",
+        "yearly account expiry stays independent from the monthly quota reset"
+    );
+
+    let fixed_now = Utc::now();
+    calibration.monthly_resets_in_minutes = Some(45);
+    let fixed_metadata = |now| AccountUsageSyncSuccessMetadata {
+        now,
+        next_eligible_at: now + Duration::hours(1),
+        mark_expedited: false,
+    };
+    let committed = db
+        .commit_official_usage_sync_success(
+            "official-month",
+            "cipher",
+            &calibration,
+            &limits,
+            fixed_metadata(fixed_now),
+        )
+        .expect("official sync should commit")
+        .expect("account should match the sync key");
+    assert_eq!(
+        committed.resets_in_month,
+        Some(fixed_now + Duration::minutes(45))
+    );
+
+    calibration.monthly_resets_in_minutes = None;
+    let committed = db
+        .commit_official_usage_sync_success(
+            "official-month",
+            "cipher",
+            &calibration,
+            &limits,
+            fixed_metadata(fixed_now),
+        )
+        .expect("official sync without monthly minutes should still commit")
+        .expect("account should match the sync key");
+    let expected_day =
+        next_monthly_anchor_after("2026-01-31", fixed_now.with_timezone(&Local).date_naive())
+            .expect("next monthly anchor should exist");
+    let expected = Local
+        .from_local_datetime(&expected_day.and_hms_opt(0, 0, 0).unwrap())
+        .single()
+        .unwrap()
+        .with_timezone(&Utc);
+    assert_eq!(
+        committed.resets_in_month,
+        Some(expected),
+        "without provider minutes the monthly reset falls back to the rolling local purchase-day anchor"
     );
 
     drop(db);
@@ -8882,6 +9137,7 @@ fn changing_purchase_date_keeps_historical_month_cost_offset() {
     db.update_account(
         "monthly-renewal",
         &AccountUpdate {
+            billing_period: None,
             name: None,
             username: None,
             password: None,
@@ -8996,6 +9252,7 @@ fn replacing_key_clears_auth_error_but_other_updates_preserve_it() {
         .expect("auth error should save");
 
     let rename = AccountUpdate {
+        billing_period: None,
         name: Some("renamed".into()),
         username: None,
         password: None,
@@ -9016,6 +9273,7 @@ fn replacing_key_clears_auth_error_but_other_updates_preserve_it() {
     );
 
     let no_fields = AccountUpdate {
+        billing_period: None,
         name: None,
         username: None,
         password: None,
@@ -9156,6 +9414,7 @@ fn usage_calibration(
     weekly_resets_in_minutes: i64,
 ) -> AccountUsageCalibrationSnapshot {
     AccountUsageCalibrationSnapshot {
+        monthly_resets_in_minutes: None,
         rolling_percent,
         weekly_percent,
         monthly_percent,
@@ -15636,11 +15895,9 @@ fn ollama_priced_logs_do_not_become_a_percent_window() {
         .single()
         .unwrap()
         .with_timezone(&Utc);
-    let expires = purchase_expires_on("2026-08-01").unwrap();
-    let end_naive = chrono::NaiveDate::parse_from_str(&expires, "%Y-%m-%d")
-        .unwrap()
-        .and_hms_opt(0, 0, 0)
-        .unwrap();
+    let end_day = next_monthly_anchor_after("2026-08-01", Local::now().date_naive())
+        .expect("next monthly anchor should exist");
+    let end_naive = end_day.and_hms_opt(0, 0, 0).unwrap();
     let end = chrono::Local
         .from_local_datetime(&end_naive)
         .single()
@@ -15703,14 +15960,9 @@ fn ollama_priced_logs_do_not_become_a_percent_window() {
     assert_eq!(windows[0].unit, "percent");
     assert_eq!(windows[0].source, "ollama-manual-percent");
     assert!(windows[0].observed_at.is_some());
-    let expected_reset = chrono::NaiveDate::parse_from_str(&expires, "%Y-%m-%d")
-        .unwrap()
-        .and_hms_opt(0, 0, 0)
-        .unwrap()
-        .and_utc();
     let (used, reset) = db.ollama_month_usage("ollama-month").unwrap();
     assert_eq!(used, Some(80.0));
-    assert_eq!(reset, Some(expected_reset));
+    assert_eq!(reset, Some(end));
     assert!(
         db.calibrate_ollama_month_usage("ollama-month", 0.0, 60.0, Utc::now())
             .unwrap()
@@ -16921,7 +17173,7 @@ fn log_ledger_v65_reopen_and_fresh_open_follow_backup_rules() {
     let fresh = temp_data_dir("v65-fresh");
     let db = Database::open(fresh.clone()).unwrap();
     assert_eq!(schema_version_on(&db.conn).unwrap(), CURRENT_SCHEMA_VERSION);
-    assert_eq!(CURRENT_SCHEMA_VERSION, 69);
+    assert_eq!(CURRENT_SCHEMA_VERSION, 70);
     assert!(request_group_column_exists(&db.conn));
     assert!(sqlite_table_exists(&db.conn, "operation_logs"));
     assert!(backup_paths_with_prefix(&fresh, PRE_V65_BACKUP_FILE_PREFIX).is_empty());
@@ -18439,6 +18691,7 @@ fn goat_declared_window_stays_on_the_receiving_key() {
     db.update_account(
         "goat-a",
         &AccountUpdate {
+            billing_period: None,
             name: Some("renamed".into()),
             username: None,
             password: None,
@@ -18457,6 +18710,7 @@ fn goat_declared_window_stays_on_the_receiving_key() {
     db.update_account(
         "goat-a",
         &AccountUpdate {
+            billing_period: None,
             name: None,
             username: None,
             password: None,

@@ -532,6 +532,7 @@ fn publish_models_endpoint_fixture(state: &crate::state::CoreState, ids: &[&str]
         .lock()
         .create_account_with_contract(
             &Account {
+                billing_period: Default::default(),
                 id: "models-endpoint-custom".into(),
                 provider_id: CUSTOM_PROVIDER_ID.into(),
                 credential_kind: CredentialKind::ApiKey,

@@ -4,6 +4,12 @@
 
 Operator contract for upgrades, backups, and rollback. Schema details are in [Persistence](state-and-lifecycle.md#persistence).
 
+## Schema v70 — account billing period
+
+v70 additively adds `billing_period TEXT NOT NULL DEFAULT 'monthly'` to `credentials` (and to a leftover legacy `accounts` table when present) and writes schema version 70. It accepts schema v69, is idempotent on reopen, and creates no backup snapshot because existing rows default to monthly. Values are `monthly` or `yearly`; expiry derives from the purchase date plus one or twelve natural months, while the monthly quota reset remains independent (provider reset minutes when supplied, otherwise the rolling monthly purchase-day anchor). Portable account payloads carry the optional billing period so export and import round-trip it; older backups omit it and import as monthly.
+
+v70 never rewrites existing rows or changes Key ciphertext. Older binaries reject schema v70; rollback restores the pre-upgrade data directory. The portable payload version is unchanged; schema 70 is an internal storage version, not a product release version.
+
 ## Schema v69 — persisted logical-request read model
 
 v69 adds two derived tables. `request_log_headers` stores one pre-aggregated row per logical request (`request_group_key`): the newest attempt's display fields, logical status, and recorded row/attempt/token counts. `request_log_attempt_facets` stores one row per `forward_logs` attempt with its Key, provider, account, route account, credential account, request ID, and model identity fields. Identity filters resolve matching request keys from one facet row, preserving the same-attempt rule; status, time, ordering, summary, and page fields then come from the header row. After a match the logical request still counts every attempt.
@@ -122,7 +128,7 @@ Downgrades are not supported: never point an older binary at a migrated database
 
 ## Schema v27 and the pre-v3 snapshot
 
-`CURRENT_SCHEMA_VERSION = 69` (`crates/ocg-core/src/db.rs`). Historical migrations v1–v57 remain described below. v58 adds `destinations.model_resolution`, backfills `adapter_defined` / `public_only` / `public_and_upstream`, changes legacy Custom destinations to unbounded credential capacity, preserves every destination and credential ID, and writes a verified pre-v58 SQLite backup for a non-fresh canonical v57 source before mutation. v60 additively stores `credentials.quota_recovery_json` (see above). v66 additively stores `credentials.goat_plan_cooldowns_json` (see above). v68 replaces the forward-log Key index with the composite `(client_key_id, request_group_key)` index used by Key candidate prefiltering (see above). v69 adds the persisted logical-request headers and attempt facets, backfills them, and keeps them current through synchronous forward-log triggers (see above).
+`CURRENT_SCHEMA_VERSION = 70` (`crates/ocg-core/src/db.rs`). Historical migrations v1–v57 remain described below. v58 adds `destinations.model_resolution`, backfills `adapter_defined` / `public_only` / `public_and_upstream`, changes legacy Custom destinations to unbounded credential capacity, preserves every destination and credential ID, and writes a verified pre-v58 SQLite backup for a non-fresh canonical v57 source before mutation. v60 additively stores `credentials.quota_recovery_json` (see above). v66 additively stores `credentials.goat_plan_cooldowns_json` (see above). v68 replaces the forward-log Key index with the composite `(client_key_id, request_group_key)` index used by Key candidate prefiltering (see above). v69 adds the persisted logical-request headers and attempt facets, backfills them, and keeps them current through synchronous forward-log triggers (see above). v70 additively stores `credentials.billing_period`, defaulting existing rows to `monthly` (see above).
 
 ## Schema v45 — identity / credential / binding satellites
 

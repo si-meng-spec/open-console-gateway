@@ -178,6 +178,7 @@ pub(crate) fn build_state_with_routing(
     let now = chrono::Utc::now();
     for (idx, key) in keys.iter().enumerate() {
         let account = Account {
+            billing_period: Default::default(),
             id: format!("acct-{}", idx + 1),
             provider_id: ocg_core::provider::default_provider_id(),
 
@@ -588,6 +589,7 @@ pub(crate) fn set_account_enabled(state: &Arc<CoreStateInner>, account_id: &str,
         .update_account(
             account_id,
             &AccountUpdate {
+                billing_period: None,
                 name: None,
                 username: None,
                 password: None,
@@ -1102,6 +1104,7 @@ pub(crate) fn corrupt_account_cipher(state: &Arc<CoreStateInner>, account_id: &s
         .update_account(
             account_id,
             &AccountUpdate {
+                billing_period: None,
                 name: None,
                 username: None,
                 password: None,

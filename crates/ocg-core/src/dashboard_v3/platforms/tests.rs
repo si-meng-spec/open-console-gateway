@@ -307,6 +307,7 @@ fn insert_custom_key(state: &CoreState, id: &str) {
         .lock()
         .create_account_with_contract(
             &Account {
+                billing_period: Default::default(),
                 id: id.into(),
                 provider_id: CUSTOM_PROVIDER_ID.into(),
                 credential_kind: CredentialKind::ApiKey,

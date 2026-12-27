@@ -238,6 +238,7 @@ fn explain_reads_real_state_without_logs_decrypts_or_selector_advancement() {
         offering: "api".into(),
     };
     let account = crate::models::Account {
+        billing_period: Default::default(),
         id: "routing-explain-account".into(),
         provider_id: runtime.id.clone(),
         credential_kind: runtime.auth_kind.credential_kind(),
@@ -333,6 +334,7 @@ fn explain_quota_status_matches_persisted_recovery_and_probe_identity() {
         offering: "api".into(),
     };
     let account = crate::models::Account {
+        billing_period: Default::default(),
         id: "routing-explain-quota".into(),
         provider_id: runtime.id.clone(),
         credential_kind: runtime.auth_kind.credential_kind(),

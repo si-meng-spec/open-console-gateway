@@ -192,12 +192,13 @@
           <AccountPageCredentialRow v-for="row in card.rows" :key="row.credential.id" :row="row" :now="now"
             :cpa-status="accountPageCpaStatus(card)"
             :manual-receipt="manualReceiptFor(row)"
-            :pending="!!pageActionPending[accountPageRowId(row)] || !!purchaseDateSaving[accountPageRowId(row)]"
+            :pending="!!pageActionPending[accountPageRowId(row)] || !!purchaseDateSaving[accountPageRowId(row)] || !!billingPeriodSaving[accountPageRowId(row)]"
             :refresh-state="accountPage.refreshStates[accountPageRowId(row)]"
             @visible="setPageRowVisible" @action="pageRowAction(row, $event)"
             @order-keydown="pageRowKeydown(row, $event)"
             @prepare-calibration="preparePageCalibration(row)"
-            @update-purchase-date="pagePurchaseDate(row, $event)">
+            @update-purchase-date="pagePurchaseDate(row, $event)"
+            @update-billing-period="pageBillingPeriod(row, $event)">
             <template #calibration>
               <CreditCalibrationEditor v-if="calibrationAccounts.has(accountPageRowId(row)) && row.billing?.credits"
                 :account-id="accountPageRowId(row)" :binding="billingBinding(row.account?.updatedAt ?? '', row.inferenceEndpointUrl)"
@@ -295,6 +296,7 @@
                 :usage-read-blocked="!!view.parent && (platformMutating || busy)"
                 @toggle="toggleAccount(credential.legacy_account_id)"
                 @update-purchase-date="updatePurchaseDate(credential.legacy_account_id, $event)"
+                @update-billing-period="updateBillingPeriod(credential.legacy_account_id, $event)"
                 @reload-usage="loadAccountUsage(credential.legacy_account_id)"
                 @open-wizard="openManagedWizard(credential.legacy_account_id)"
                 @menu-select="handleMenuSelect($event, credential.legacy_account_id, view.parent)"
@@ -559,6 +561,7 @@ import { useSettingsStore } from "../stores/settings.ts";
 import type { MutationExpectation } from "../api/generated/dashboard-v3.ts";
 import type {
   Account,
+  AccountBillingPeriod,
   AccountInput,
   AccountSetupStep,
   AccountUpdate,
@@ -735,6 +738,7 @@ const identitiesLoading = computed(() => identitiesStore.loading);
 const testingAccountId = ref<string | null>(null);
 const providerSettingsSaving = ref<Record<string, boolean>>({});
 const purchaseDateSaving = ref<Record<string, boolean>>({});
+const billingPeriodSaving = ref<Record<string, boolean>>({});
 const showModal = ref(false);
 const showCredentialModal = ref(false);
 const credentialModalMode = ref<CredentialEditorMode>("rotate");
@@ -1346,6 +1350,7 @@ function credentialRowBindingsFor(credential: DestinationCredential, destination
     usageLoadErrorFor(overlayId),
     usageRefreshLoadingFor(overlayId),
     !!purchaseDateSaving.value[overlayId],
+    !!billingPeriodSaving.value[overlayId],
     busy.value,
     accountNamesById.value,
     providersStore.connections ?? null,
@@ -1362,7 +1367,7 @@ function credentialRowBindingsFor(credential: DestinationCredential, destination
     usageLoading: usageLoadingFor(overlayId),
     usageLoadError: usageLoadErrorFor(overlayId),
     usageRefreshLoading: usageRefreshLoadingFor(overlayId),
-    purchaseDateSaving: !!purchaseDateSaving.value[overlayId],
+    purchaseDateSaving: !!purchaseDateSaving.value[overlayId] || !!billingPeriodSaving.value[overlayId],
     accountNames: accountNamesById.value,
     connections: providersStore.connections,
   }));
@@ -2619,6 +2624,7 @@ function removeAccountState(id: string): void {
   if (testingAccountId.value === id) testingAccountId.value = null;
   delete providerSettingsSaving.value[id];
   delete purchaseDateSaving.value[id];
+  delete billingPeriodSaving.value[id];
 }
 
 function accountHasUsageDisplay(account: Account): boolean {
@@ -2739,6 +2745,7 @@ async function onFormSave(payload: AccountInput | AccountFormPayload) {
       name: payload.name,
       username: payload.username ?? "",
       purchase_date: payload.purchase_date,
+      billing_period: payload.billing_period,
       notes: payload.notes ?? "",
     };
     if (payload.key !== undefined) update.key = payload.key;
@@ -2851,6 +2858,7 @@ async function updatePurchaseDate(accountId: string, purchaseDate: string): Prom
     || !accountCapabilities(account, providerCatalog.value, destinationForAccountId(account.id)).hasExpiry
     || busy.value
     || purchaseDateSaving.value[accountId]
+    || billingPeriodSaving.value[accountId]
   ) return;
 
   const session = accountViewSession;
@@ -2874,6 +2882,38 @@ async function updatePurchaseDate(accountId: string, purchaseDate: string): Prom
     }
   } finally {
     if (session === accountViewSession) purchaseDateSaving.value[accountId] = false;
+  }
+}
+
+async function updateBillingPeriod(accountId: string, billingPeriod: AccountBillingPeriod): Promise<void> {
+  const account = accounts.value.find((item) => item.id === accountId);
+  if (
+    !account
+    || !accountIsReady(account)
+    || !accountCapabilities(account, providerCatalog.value, destinationForAccountId(account.id)).hasExpiry
+    || busy.value
+    || billingPeriodSaving.value[accountId]
+    || purchaseDateSaving.value[accountId]
+  ) return;
+
+  const session = accountViewSession;
+  billingPeriodSaving.value[accountId] = true;
+  try {
+    const saved = await dashboardApi.updateAccount(accountId, {
+      billing_period: billingPeriod,
+    });
+    if (session !== accountViewSession) return;
+    replaceAccount(saved);
+    message.success(t("购买周期已更新"));
+    if (accountHasUsageDisplay(saved)) void loadAccountUsage(saved.id);
+  } catch (error) {
+    if (session !== accountViewSession) return;
+    if (!(await recoverAccountMutationConflict(error))) {
+      if (session !== accountViewSession) return;
+      message.error(t("保存失败：{error}", { error: dashboardErrorDetail(error) }));
+    }
+  } finally {
+    if (session === accountViewSession) billingPeriodSaving.value[accountId] = false;
   }
 }
 
@@ -3191,6 +3231,9 @@ async function preparePageCalibration(row: PageRow): Promise<void> {
 }
 async function pagePurchaseDate(row: PageRow, date: string): Promise<void> {
   await withPageAccount(row, account => updatePurchaseDate(account.id, date));
+}
+async function pageBillingPeriod(row: PageRow, period: AccountBillingPeriod): Promise<void> {
+  await withPageAccount(row, account => updateBillingPeriod(account.id, period));
 }
 async function savePageUsage(row: PageRow, key: Parameters<typeof saveUsage>[1]): Promise<void> {
   const session = accountViewSession;

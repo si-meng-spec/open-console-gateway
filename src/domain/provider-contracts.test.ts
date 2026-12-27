@@ -190,6 +190,7 @@ function account(overrides: Partial<Account> = {}): Account {
     credential_kind: "api_key",
     quota_scope: "key",
     purchase_date: "2026-01-01",
+    billing_period: "monthly",
     expires_on: "2027-01-01",
     cooldown_until: null,
     cooldown_generic_until: null,

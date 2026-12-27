@@ -102,8 +102,16 @@
               <template #suffix>{{ resetsSecondLabel(limit.key) }}</template>
             </n-input-number>
           </template>
-          <span v-else class="usage-resets-hint">
-            {{ t("到期于 {date}", { date: account.expires_on }) }}
+          <span
+            v-else
+            class="usage-resets-hint"
+            :data-reset-state="usage.resets_in_month ? 'known' : 'unknown'"
+          >
+            {{
+              usage.resets_in_month
+                ? t("重置于 {date}", { date: formatDateTime(usage.resets_in_month) })
+                : t("重置时间未知")
+            }}
           </span>
         </div>
         <span
@@ -133,6 +141,7 @@ import {
 import type { UsageKey } from "../domain/accounts-usage.ts";
 import type { AccountUsageEdits, UsageLimitView } from "../domain/useAccountUsage.ts";
 import { t } from "../i18n/index.ts";
+import { formatDateTime } from "../utils/format.ts";
 
 const props = defineProps<{
   account: Account;

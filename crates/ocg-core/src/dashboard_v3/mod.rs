@@ -69,9 +69,9 @@ pub use proxy_test::PROXY_TEST_TARGET;
 pub use proxy_test::{ProxyTestTargetGuard, install_proxy_test_target_for_tests};
 pub(crate) use types::ContractEvidenceSource;
 pub use types::{
-    Account, AccountAuthScheme, AccountCreate, AccountCredentialKind, AccountCustomConfig,
-    AccountCustomConfigUpdate, AccountCustomConfigWrite, AccountExport, AccountExportRequest,
-    AccountImportDisposition, AccountImportPreview, AccountImportPreviewItem,
+    Account, AccountAuthScheme, AccountBillingPeriod, AccountCreate, AccountCredentialKind,
+    AccountCustomConfig, AccountCustomConfigUpdate, AccountCustomConfigWrite, AccountExport,
+    AccountExportRequest, AccountImportDisposition, AccountImportPreview, AccountImportPreviewItem,
     AccountImportPreviewRequest, AccountImportRequest, AccountImportResult, AccountList,
     AccountManagedCreate, AccountManagedKeyVerify, AccountModelCapabilitiesUpdate,
     AccountModelCapability, AccountModelCapabilityWrite, AccountModelTestRequest,

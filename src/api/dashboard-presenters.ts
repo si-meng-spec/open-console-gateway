@@ -1,5 +1,6 @@
 import type {
   Account as V3Account,
+  AccountBillingPeriod as V3AccountBillingPeriod,
   AccountCreate as V3AccountCreate,
   AccountModelTestResponse as V3AccountModelTestResponse,
   AccountUpdate as V3AccountUpdate,
@@ -23,6 +24,7 @@ import type {
 export type AccountCredentialKind = "api_key" | "none";
 export type AccountQuotaScope = "key" | "egress-ip";
 export type AccountType = "key" | "managed";
+export type AccountBillingPeriod = V3AccountBillingPeriod;
 export type AccountSetupStep =
   | "google_account"
   | "opencode_registration"
@@ -63,6 +65,7 @@ export interface Account {
   quota_scope: AccountQuotaScope;
   revision?: number;
   purchase_date: string;
+  billing_period: AccountBillingPeriod;
   expires_on: string;
   cooldown_until: string | null;
   cooldown_generic_until: string | null;
@@ -109,6 +112,7 @@ export interface AccountInput {
   key: string;
   provider_id?: string;
   purchase_date?: string;
+  billing_period?: AccountBillingPeriod;
   notes?: string;
   custom_config?: AccountCustomConfigInput;
   model_capabilities?: AccountModelCapabilityInput[];
@@ -122,6 +126,7 @@ export interface AccountUpdate {
   key?: string;
   enabled?: boolean;
   purchase_date?: string;
+  billing_period?: AccountBillingPeriod;
   notes?: string;
   ollama_billing_tier?: "pro" | "max" | "team";
 }
@@ -381,6 +386,7 @@ export function presentAccount(value: V3Account): Account {
     quota_scope: value.quotaScope,
     revision: value.revision,
     purchase_date: value.purchaseDate,
+    billing_period: value.billingPeriod,
     expires_on: value.expiresOn,
     cooldown_until: value.cooldownUntil,
     cooldown_generic_until: value.cooldownGenericUntil,
@@ -425,6 +431,7 @@ export function accountCreateInput(value: AccountInput): Omit<V3AccountCreate, "
     password: value.password,
     providerId: value.provider_id,
     purchaseDate: value.purchase_date,
+    billingPeriod: value.billing_period,
     notes: value.notes,
     customConfig: value.custom_config ? {
       endpointUrl: value.custom_config.endpoint_url,
@@ -448,6 +455,7 @@ export function accountUpdateInput(value: AccountUpdate): Omit<V3AccountUpdate, 
     key: value.key,
     enabled: value.enabled,
     purchaseDate: value.purchase_date,
+    billingPeriod: value.billing_period,
     notes: value.notes,
     ollamaBillingTier: value.ollama_billing_tier,
   };

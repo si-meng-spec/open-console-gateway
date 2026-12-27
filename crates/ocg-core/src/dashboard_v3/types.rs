@@ -26,7 +26,10 @@ use schemars::generate::{SchemaGenerator, SchemaSettings};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
-use crate::models::{AccountSetupStep as ModelAccountSetupStep, AccountType as ModelAccountType};
+use crate::models::{
+    AccountSetupStep as ModelAccountSetupStep, AccountType as ModelAccountType,
+    BillingPeriod as ModelBillingPeriod,
+};
 use crate::provider::{
     ConnectionVerificationStatus as ProviderVerificationStatus, CredentialKind, ProviderOrigin,
     QuotaScope, UpstreamAuthScheme, UpstreamProtocolKind,
@@ -199,6 +202,7 @@ pub const CATALOG_TYPE_NAMES: &[&str] = &[
     "PlatformUpdate",
     "PlatformLinkWrite",
     "PlatformRefresh",
+    "AccountBillingPeriod",
 ];
 
 pub const ERROR_UNAUTHORIZED: &str = "unauthorized";
@@ -735,6 +739,7 @@ pub struct Account {
     pub account_type: AccountType,
     pub setup_step: AccountSetupStep,
     pub purchase_date: String,
+    pub billing_period: AccountBillingPeriod,
     pub expires_on: String,
     pub cooldown_until: Option<String>,
     pub cooldown_generic_until: Option<String>,
@@ -924,6 +929,8 @@ pub struct AccountCreate {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub purchase_date: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub billing_period: Option<AccountBillingPeriod>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub notes: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub custom_config: Option<AccountCustomConfigWrite>,
@@ -970,6 +977,8 @@ pub struct AccountUpdate {
     pub referral_code: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub purchase_date: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub billing_period: Option<AccountBillingPeriod>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub notes: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1163,6 +1172,35 @@ impl From<AccountType> for ModelAccountType {
         match value {
             AccountType::Key => Self::Key,
             AccountType::Managed => Self::Managed,
+        }
+    }
+}
+
+/// Account-level purchase period. New clients may omit it; the server defaults
+/// to monthly, matching every account created before this field existed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+#[schemars(rename_all = "snake_case")]
+pub enum AccountBillingPeriod {
+    #[default]
+    Monthly,
+    Yearly,
+}
+
+impl From<ModelBillingPeriod> for AccountBillingPeriod {
+    fn from(value: ModelBillingPeriod) -> Self {
+        match value {
+            ModelBillingPeriod::Monthly => Self::Monthly,
+            ModelBillingPeriod::Yearly => Self::Yearly,
+        }
+    }
+}
+
+impl From<AccountBillingPeriod> for ModelBillingPeriod {
+    fn from(value: AccountBillingPeriod) -> Self {
+        match value {
+            AccountBillingPeriod::Monthly => Self::Monthly,
+            AccountBillingPeriod::Yearly => Self::Yearly,
         }
     }
 }
@@ -3222,6 +3260,7 @@ pub fn contract_schema() -> Value {
     include_type::<Settings>(&mut serialize);
     include_type::<ProxySupportedModel>(&mut serialize);
     include_type::<Account>(&mut serialize);
+    include_type::<AccountBillingPeriod>(&mut serialize);
     include_type::<AccountList>(&mut serialize);
     include_type::<AccountMutation>(&mut serialize);
     include_type::<AccountExport>(&mut serialize);

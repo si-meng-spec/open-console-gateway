@@ -350,7 +350,7 @@ pub const PRE_V59_BACKUP_FILE_PREFIX: &str = "data.sqlite.pre-v59.";
 /// database gains operation receipts and logical request groups.
 pub const PRE_V65_BACKUP_FILE_PREFIX: &str = "data.sqlite.pre-v65.";
 /// Highest schema this binary can open or migrate. Newer databases fail closed.
-pub const CURRENT_SCHEMA_VERSION: i32 = 69;
+pub const CURRENT_SCHEMA_VERSION: i32 = 70;
 /// Unique never-overwritten SQLite snapshot taken before a non-fresh v67
 /// database replaces the single-column log Key index with the composite
 /// `(client_key_id, request_group_key)` grouping index.
@@ -464,7 +464,8 @@ pub struct ForwardLogDiagnosticUpdate<'a> {
 }
 
 /// Official or test-provided values used to atomically calibrate all three
-/// Go usage windows. Monthly remaining minutes stay derived from purchase date.
+/// Go usage windows. A missing monthly reset duration falls back to the next
+/// monthly purchase anchor rather than the subscription expiry.
 #[derive(Debug, Clone, PartialEq)]
 pub struct AccountUsageCalibrationSnapshot {
     pub rolling_percent: f64,
@@ -472,6 +473,7 @@ pub struct AccountUsageCalibrationSnapshot {
     pub monthly_percent: f64,
     pub rolling_resets_in_minutes: i64,
     pub weekly_resets_in_minutes: i64,
+    pub monthly_resets_in_minutes: Option<i64>,
 }
 
 /// Metadata committed in the same transaction as an official usage snapshot.
@@ -3597,6 +3599,34 @@ fn migrate_to_v66(conn: &Connection) -> Result<()> {
     Ok(())
 }
 
+/// v70 adds the account-level purchase period. Existing rows and legacy offline
+/// imports default to monthly; no existing expiry or usage data is rewritten.
+fn migrate_to_v70(conn: &Connection) -> Result<()> {
+    let tx = Transaction::new_unchecked(conn, TransactionBehavior::Immediate)?;
+    let version = schema_version_on(&tx)?;
+    if version >= 70 {
+        return Ok(());
+    }
+    anyhow::ensure!(version == 69, "v70 requires schema v69");
+    ensure_column(
+        &tx,
+        "credentials",
+        "billing_period",
+        "TEXT NOT NULL DEFAULT 'monthly'",
+    )?;
+    if table_exists(&tx, "accounts")? {
+        ensure_column(
+            &tx,
+            "accounts",
+            "billing_period",
+            "TEXT NOT NULL DEFAULT 'monthly'",
+        )?;
+    }
+    tx.execute_batch("INSERT OR REPLACE INTO schema_version(version) VALUES (70);")?;
+    tx.commit()?;
+    Ok(())
+}
+
 fn migrate_v42_body(tx: &Transaction<'_>) -> Result<()> {
     let now = Utc::now().to_rfc3339();
     let v41_dynamic_providers_exists = table_exists(tx, "dynamic_providers")?;
@@ -4978,6 +5008,7 @@ impl Database {
         catalog_compatibility::migrate_to_v67(&db.conn, &db_path, is_fresh)?;
         request_logs::migrate_to_v68(&db.conn, &db_path, is_fresh)?;
         request_logs::migrate_to_v69(&db.conn, &db_path, is_fresh)?;
+        migrate_to_v70(&db.conn)?;
 
         if let Some(cipher) = cipher {
             repair_legacy_account_ciphertext(&db.conn, cipher)?;
@@ -8162,6 +8193,7 @@ impl Database {
             Some(value) => normalize_purchase_date(value)?,
             None => existing.purchase_date.clone(),
         };
+        let billing_period = update.billing_period.unwrap_or(existing.billing_period);
         let notes = match &update.notes {
             Some(s) if s.is_empty() => None,
             Some(s) => Some(s.clone()),
@@ -8208,6 +8240,7 @@ impl Database {
         tx.execute(
             "UPDATE credentials SET name = ?1, username = ?2, password_cipher = ?3, key_cipher = ?4,
              enabled = CASE WHEN ?9 AND ?13 THEN 0 ELSE ?5 END, referral_code = ?6, purchase_date = ?7, notes = ?8,
+             billing_period = ?14,
              auth_error = CASE WHEN ?9 THEN NULL ELSE auth_error END,
              verification_status = CASE WHEN ?9 AND ?12 THEN 'pending' ELSE verification_status END,
              connection_verified_at = CASE WHEN ?9 AND ?12 THEN NULL ELSE connection_verified_at END,
@@ -8227,6 +8260,7 @@ impl Database {
                 id,
                 requires_verification,
                 verification_gates_enablement,
+                billing_period.as_str(),
             ],
         )?;
         if key_replaced && requires_verification && is_command_code_goat(&existing.provider_id) {
@@ -10712,7 +10746,11 @@ impl Database {
                 snapshot.weekly_percent,
                 Some(snapshot.weekly_resets_in_minutes),
             ),
-            (UsageWindowKind::Month, snapshot.monthly_percent, None),
+            (
+                UsageWindowKind::Month,
+                snapshot.monthly_percent,
+                snapshot.monthly_resets_in_minutes,
+            ),
         ] {
             if !upsert_percent_window_on(
                 &tx,
@@ -10782,7 +10820,11 @@ impl Database {
                 snapshot.weekly_percent,
                 Some(snapshot.weekly_resets_in_minutes),
             ),
-            (UsageWindowKind::Month, snapshot.monthly_percent, None),
+            (
+                UsageWindowKind::Month,
+                snapshot.monthly_percent,
+                snapshot.monthly_resets_in_minutes,
+            ),
         ] {
             if !upsert_percent_window_on(&tx, account_id, window, percent, resets, now, source)? {
                 anyhow::bail!("account {account_id} disappeared during official usage sync");
@@ -10808,7 +10850,13 @@ impl Database {
                 Some(snapshot.weekly_resets_in_minutes),
                 now,
             )?,
-            resets_in_month: percent_reset_at(&tx, account_id, UsageWindowKind::Month, None, now)?,
+            resets_in_month: percent_reset_at(
+                &tx,
+                account_id,
+                UsageWindowKind::Month,
+                snapshot.monthly_resets_in_minutes,
+                now,
+            )?,
         };
         tx.commit()?;
         Ok(Some(usage))
@@ -11130,6 +11178,18 @@ fn percent_reset_at(
             anyhow::bail!("free promo quota cannot be calibrated as a Go usage window")
         }
         UsageWindowKind::Month => {
+            if let Some(minutes) = resets_in_minutes {
+                if minutes < 0 {
+                    anyhow::bail!("resets_in_minutes must be >= 0");
+                }
+                let seconds = minutes.checked_mul(60).ok_or_else(|| {
+                    anyhow::anyhow!("resets_in_minutes is outside the supported range")
+                })?;
+                let delta = Duration::try_seconds(seconds).ok_or_else(|| {
+                    anyhow::anyhow!("resets_in_minutes is outside the supported range")
+                })?;
+                return Ok(now.checked_add_signed(delta));
+            }
             let purchase_date = conn
                 .query_row(
                     "SELECT purchase_date FROM credentials WHERE legacy_account_id = ?1",
@@ -11141,13 +11201,17 @@ fn percent_reset_at(
             let Some(purchase_date) = purchase_date.filter(|value| !value.is_empty()) else {
                 return Ok(None);
             };
-            let Ok(expires) = purchase_expires_on(&purchase_date) else {
+            let local_today = now.with_timezone(&Local).date_naive();
+            let Ok(date) = next_monthly_anchor_after(&purchase_date, local_today) else {
                 return Ok(None);
             };
-            let Ok(date) = NaiveDate::parse_from_str(&expires, "%Y-%m-%d") else {
+            let Some(local_midnight) = date.and_hms_opt(0, 0, 0) else {
                 return Ok(None);
             };
-            Ok(date.and_hms_opt(0, 0, 0).map(|time| time.and_utc()))
+            Ok(Local
+                .from_local_datetime(&local_midnight)
+                .single()
+                .map(|time| time.with_timezone(&Utc)))
         }
         UsageWindowKind::FiveHours | UsageWindowKind::Week => {
             let minutes = resets_in_minutes.unwrap_or(match window {
@@ -11766,9 +11830,13 @@ fn account_from_row(row: &Row<'_>) -> rusqlite::Result<Account> {
             )
         })?,
     };
-    let expires_on = purchase_expires_on(&purchase_date).map_err(|error| {
-        rusqlite::Error::FromSqlConversionFailure(7, Type::Text, Box::new(error))
-    })?;
+    // Period is hydrated separately: pre-v70 migration fixtures still query
+    // legacy rows before the additive column exists.
+    let billing_period = BillingPeriod::Monthly;
+    let expires_on =
+        purchase_period_expires_on(&purchase_date, billing_period).map_err(|error| {
+            rusqlite::Error::FromSqlConversionFailure(7, Type::Text, Box::new(error))
+        })?;
     let account_type_value = row
         .get::<_, Option<String>>(18)?
         .unwrap_or_else(|| "key".to_string());
@@ -11824,6 +11892,7 @@ fn account_from_row(row: &Row<'_>) -> rusqlite::Result<Account> {
         setup_step,
         referral_code: row.get(6)?,
         purchase_date,
+        billing_period,
         expires_on,
         cooldown_until: row.get::<_, Option<String>>(8)?.map(parse_datetime),
         cooldown_generic_until: row.get::<_, Option<String>>(9)?.map(parse_datetime),
