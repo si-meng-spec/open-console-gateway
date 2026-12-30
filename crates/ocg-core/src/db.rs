@@ -53,6 +53,7 @@ pub(crate) mod account_store;
 pub(crate) mod billing;
 mod catalog_compatibility;
 mod catalog_edit;
+pub(crate) mod compact_logs;
 pub(crate) mod cpa;
 pub(crate) mod credit_lifecycle;
 pub(crate) mod custom_store;
@@ -349,8 +350,11 @@ pub const PRE_V59_BACKUP_FILE_PREFIX: &str = "data.sqlite.pre-v59.";
 /// Unique never-overwritten SQLite snapshot taken before a non-fresh v64
 /// database gains operation receipts and logical request groups.
 pub const PRE_V65_BACKUP_FILE_PREFIX: &str = "data.sqlite.pre-v65.";
-/// Highest schema this binary can open or migrate. Newer databases fail closed.
+/// Default schema for new databases and automatic migrations.
 pub const CURRENT_SCHEMA_VERSION: i32 = 70;
+/// Highest readable schema, including the optional offline log conversion.
+/// Opening a v70 database never triggers that conversion.
+pub const MAX_SUPPORTED_SCHEMA_VERSION: i32 = 71;
 /// Unique never-overwritten SQLite snapshot taken before a non-fresh v67
 /// database replaces the single-column log Key index with the composite
 /// `(client_key_id, request_group_key)` grouping index.
@@ -4918,9 +4922,12 @@ impl Database {
         conn.pragma_update(None, "busy_timeout", 5000)?;
         let existing_version = schema_version_on(&conn)?;
         anyhow::ensure!(
-            existing_version <= CURRENT_SCHEMA_VERSION,
-            "database schema version {existing_version} is newer than this build supports ({CURRENT_SCHEMA_VERSION}); restore a matching data directory and encryption key"
+            existing_version <= MAX_SUPPORTED_SCHEMA_VERSION,
+            "database schema version {existing_version} is newer than this build supports ({MAX_SUPPORTED_SCHEMA_VERSION}); restore a matching data directory and encryption key"
         );
+        if existing_version == MAX_SUPPORTED_SCHEMA_VERSION {
+            compact_logs::validate(&conn)?;
+        }
         let is_fresh = is_fresh_empty_database(&conn, existing_version)?;
         // Host-cipher opens probe persisted account key/password ciphertext
         // before migrate() can mutate the file. Decrypt failure fails closed.
@@ -5034,8 +5041,8 @@ impl Database {
             )
             .unwrap_or(0);
         anyhow::ensure!(
-            version <= CURRENT_SCHEMA_VERSION,
-            "database schema version {version} is newer than this build supports ({CURRENT_SCHEMA_VERSION}); restore a matching data directory and encryption key"
+            version <= MAX_SUPPORTED_SCHEMA_VERSION,
+            "database schema version {version} is newer than this build supports ({MAX_SUPPORTED_SCHEMA_VERSION}); restore a matching data directory and encryption key"
         );
 
         // 修复：v1.4.2 -> v1.5.0 升级时，旧 v9 migration（HEAD 固定窗口）只添加了
@@ -8997,9 +9004,12 @@ impl Database {
     ) -> Result<Option<ForwardLogNativeAttribution>> {
         self.conn
             .query_row(
-                "SELECT requested_model, resolved_alias, upstream_model,
+                &format!(
+                    "SELECT requested_model, resolved_alias, upstream_model,
                         native_cost_value, native_cost_unit, native_cost_currency
-                 FROM forward_logs WHERE id = ?1",
+                 FROM {} WHERE id = ?1",
+                    compact_logs::raw_reader(&self.conn)?
+                ),
                 [id],
                 forward_log_native_from_row,
             )
@@ -9035,11 +9045,12 @@ impl Database {
         if ids.is_empty() {
             return Ok(map);
         }
-        let mut stmt = self.conn.prepare(
+        let mut stmt = self.conn.prepare(&format!(
             "SELECT id, requested_model, resolved_alias, upstream_model,
                     native_cost_value, native_cost_unit, native_cost_currency
-             FROM forward_logs WHERE id = ?1",
-        )?;
+             FROM {} WHERE id = ?1",
+            compact_logs::raw_reader(&self.conn)?
+        ))?;
         for id in ids {
             if let Some(attribution) = stmt
                 .query_row([id], |row| {
@@ -9413,15 +9424,16 @@ impl Database {
         account_id: &str,
         since: DateTime<Utc>,
     ) -> Result<bool> {
+        let (source, account) = compact_logs::by_account(&self.conn)?;
         let exists: i64 = self.conn.query_row(
-            "SELECT EXISTS(
-                SELECT 1 FROM forward_logs
-                WHERE account_id = ?1
+            &format!("SELECT EXISTS(
+                SELECT 1 FROM {source}
+                WHERE {account}
                   AND status IN ('success', 'success_no_usage', 'success_unpriced')
                   AND cost_state IN ('priced', 'legacy_estimate', 'unpriced', 'usage_missing', 'unknown')
                   AND julianday(timestamp) >= julianday(?2)
                 LIMIT 1
-             )",
+             )"),
             params![account_id, since.to_rfc3339()],
             |row| row.get(0),
         )?;
@@ -10101,7 +10113,7 @@ impl Database {
     }
 
     pub fn list_forward_logs(&self, limit: i64) -> Result<Vec<ForwardLog>> {
-        let mut stmt = self.conn.prepare(
+        let mut stmt = self.conn.prepare(&format!(
             "SELECT id, timestamp, model, account_id, account_name, status, http_status, route,
                     prompt_tokens, completion_tokens, cached_tokens, cache_creation_tokens, cost,
                     pricing_revision_id, quota_multiplier, local_adjustment_multiplier,
@@ -10110,8 +10122,9 @@ impl Database {
                     client_key_id, client_key_name, route_account_id, provider_id,
                     credential_account_id, raw_cost_usd, quota_debit,
                     effective_paid_cost_usd
-             FROM forward_logs ORDER BY id DESC LIMIT ?1",
-        )?;
+             FROM {} ORDER BY id DESC LIMIT ?1",
+            compact_logs::raw_reader(&self.conn)?
+        ))?;
         let rows = stmt.query_map([limit], forward_log_from_row)?;
         rows.collect::<Result<Vec<_>, _>>().map_err(|e| e.into())
     }
@@ -10122,15 +10135,24 @@ impl Database {
     ) -> Result<ForwardLogPage> {
         let limit = options.limit.clamp(1, 200);
         let offset = options.offset.max(0);
-        let (filter, filter_params) = forward_log_filter(&options);
+        let compact = compact_logs::active(&self.conn)?;
+        let (source, priced) = if compact {
+            (
+                "forward_log_text",
+                "cost_state_ref IN (SELECT id FROM log_strings WHERE value IN ('priced','legacy_estimate'))",
+            )
+        } else {
+            ("forward_logs", "cost_state IN ('priced','legacy_estimate')")
+        };
+        let (filter, filter_params) = forward_log_filter(&options, compact);
         let order_clause = forward_log_order(options.sort_by, options.sort_order);
         let summary_sql = format!(
             "SELECT COUNT(*),
                     COALESCE(SUM(prompt_tokens), 0),
                     COALESCE(SUM(completion_tokens), 0),
                     COALESCE(SUM(cached_tokens), 0),
-                    SUM(CASE WHEN cost_state IN ('priced', 'legacy_estimate') THEN cost END)
-             FROM forward_logs{filter}"
+                    SUM(CASE WHEN {priced} THEN cost END)
+             FROM {source}{filter}"
         );
         let summary = self.conn.query_row(
             &summary_sql,
@@ -10155,7 +10177,7 @@ impl Database {
                     client_key_id, client_key_name, route_account_id, provider_id,
                     credential_account_id, raw_cost_usd, quota_debit,
                     effective_paid_cost_usd
-             FROM forward_logs{filter}
+             FROM {source}{filter}
              {order_clause}
              LIMIT ? OFFSET ?"
         );
@@ -10171,9 +10193,11 @@ impl Database {
     }
 
     pub fn list_forward_log_models(&self) -> Result<Vec<String>> {
-        let mut stmt = self
-            .conn
-            .prepare("SELECT DISTINCT model FROM forward_logs ORDER BY model ASC")?;
+        let mut stmt = self.conn.prepare(if compact_logs::active(&self.conn)? {
+            "SELECT value FROM log_strings WHERE id IN (SELECT DISTINCT model FROM forward_logs) ORDER BY value"
+        } else {
+            "SELECT DISTINCT model FROM forward_logs ORDER BY model ASC"
+        })?;
         let rows = stmt.query_map([], |row| row.get::<_, String>(0))?;
         rows.collect::<Result<Vec<_>, _>>().map_err(|e| e.into())
     }
@@ -10184,7 +10208,17 @@ impl Database {
     /// its most recent non-null name snapshot, so renamed keys appear under
     /// their current name.
     pub fn list_forward_log_keys(&self) -> Result<Vec<ForwardLogClientKey>> {
-        let mut stmt = self.conn.prepare(
+        let mut stmt = self.conn.prepare(if compact_logs::active(&self.conn)? {
+            "WITH latest AS MATERIALIZED (
+                SELECT client_key_id, MAX(CASE WHEN client_key_name IS NOT NULL THEN id END) AS last_named
+                FROM forward_logs WHERE client_key_id IS NOT NULL GROUP BY client_key_id
+             )
+             SELECT k.value, COALESCE(n.value, '') FROM latest l
+             JOIN log_strings k ON k.id = l.client_key_id
+             LEFT JOIN forward_logs f ON f.id = l.last_named
+             LEFT JOIN log_strings n ON n.id = f.client_key_name
+             ORDER BY 2, 1"
+        } else {
             "SELECT client_key_id, COALESCE((
                     SELECT f2.client_key_name FROM forward_logs f2
                     WHERE f2.client_key_id = f.client_key_id
@@ -10194,8 +10228,8 @@ impl Database {
              FROM forward_logs f
              WHERE client_key_id IS NOT NULL
              GROUP BY client_key_id
-             ORDER BY 2 ASC, client_key_id ASC",
-        )?;
+             ORDER BY 2 ASC, client_key_id ASC"
+        })?;
         let rows = stmt.query_map([], |row| {
             Ok(ForwardLogClientKey {
                 id: row.get(0)?,
@@ -10953,7 +10987,12 @@ impl Database {
             .to_rfc3339();
         let week_ago = (now - Duration::days(7)).to_rfc3339();
         let month_ago = (now - Duration::days(30)).to_rfc3339();
-        let priced = "SELECT SUM(cost) FROM forward_logs WHERE cost_state IN ('priced', 'legacy_estimate') AND timestamp > ?1";
+        let priced = if compact_logs::active(&self.conn)? {
+            "SELECT SUM(cost) FROM forward_logs WHERE cost_state IN
+             (SELECT id FROM log_strings WHERE value IN ('priced','legacy_estimate')) AND timestamp > ?1"
+        } else {
+            "SELECT SUM(cost) FROM forward_logs WHERE cost_state IN ('priced', 'legacy_estimate') AND timestamp > ?1"
+        };
         let today: Option<f64> = self
             .conn
             .query_row(priced, [&today_start], |row| row.get(0))?;
@@ -10976,13 +11015,14 @@ impl Database {
         let (start, end) = utc_token_day_bounds(Utc::now(), days)?;
         let start = start.to_rfc3339();
         let end = end.to_rfc3339();
-        let mut stmt = self.conn.prepare(
+        let mut stmt = self.conn.prepare(&format!(
             "SELECT substr(timestamp, 1, 10) AS day, model, COALESCE(SUM(prompt_tokens + completion_tokens), 0)
-             FROM forward_logs
+             FROM {}
              WHERE timestamp >= ?1 AND timestamp < ?2 AND prompt_tokens + completion_tokens > 0
              GROUP BY day, model
              ORDER BY day ASC, model ASC",
-        )?;
+             compact_logs::raw_reader(&self.conn)?
+        ))?;
         let rows = stmt.query_map(params![start, end], |row| {
             Ok(DailyModelTokens {
                 date: row.get::<_, String>(0)?,
@@ -11406,13 +11446,16 @@ fn compute_fixed_window(
     now: DateTime<Utc>,
     spec: FixedWindowSpec,
 ) -> Result<(f64, Option<DateTime<Utc>>)> {
+    let (source, account) = compact_logs::by_account(conn)?;
     let mut started_at = match started_at_str {
         None => {
             let first: Option<String> = conn
                 .query_row(
-                    "SELECT MIN(timestamp) FROM forward_logs
-                     WHERE account_id = ?1
-                       AND cost_state IN ('priced', 'legacy_estimate')",
+                    &format!(
+                        "SELECT MIN(timestamp) FROM {source}
+                     WHERE {account}
+                       AND cost_state IN ('priced', 'legacy_estimate')"
+                    ),
                     [account_id],
                     |row| row.get(0),
                 )
@@ -11442,10 +11485,12 @@ fn compute_fixed_window(
         let ends_at = started_at + spec.length;
         if now < ends_at {
             let cost: f64 = conn.query_row(
-                "SELECT COALESCE(SUM(cost), 0) FROM forward_logs
-                 WHERE account_id = ?1
+                &format!(
+                    "SELECT COALESCE(SUM(cost), 0) FROM {source}
+                 WHERE {account}
                    AND cost_state IN ('priced', 'legacy_estimate')
-                   AND timestamp >= ?2",
+                   AND timestamp >= ?2"
+                ),
                 params![account_id, started_at.to_rfc3339()],
                 |row| row.get(0),
             )?;
@@ -11454,10 +11499,12 @@ fn compute_fixed_window(
 
         let next: Option<String> = conn
             .query_row(
-                "SELECT MIN(timestamp) FROM forward_logs
-                 WHERE account_id = ?1
+                &format!(
+                    "SELECT MIN(timestamp) FROM {source}
+                 WHERE {account}
                    AND cost_state IN ('priced', 'legacy_estimate')
-                   AND timestamp >= ?2",
+                   AND timestamp >= ?2"
+                ),
                 params![account_id, ends_at.to_rfc3339()],
                 |row| row.get(0),
             )
@@ -11516,11 +11563,14 @@ fn compute_month_window(
         .single()
         .ok_or_else(|| anyhow::anyhow!("ambiguous local datetime for expires_on"))?
         .with_timezone(&Utc);
+    let (source, account) = compact_logs::by_account(conn)?;
     let cost: f64 = conn.query_row(
-        "SELECT COALESCE(SUM(cost), 0) FROM forward_logs
-         WHERE account_id = ?1
+        &format!(
+            "SELECT COALESCE(SUM(cost), 0) FROM {source}
+         WHERE {account}
            AND cost_state IN ('priced', 'legacy_estimate')
-           AND timestamp >= ?2",
+           AND timestamp >= ?2"
+        ),
         params![account_id, start.to_rfc3339()],
         |row| row.get(0),
     )?;
@@ -11560,7 +11610,7 @@ fn effective_usage(
     })
 }
 
-fn forward_log_filter(options: &ForwardLogQueryOptions<'_>) -> (String, Vec<Value>) {
+fn forward_log_filter(options: &ForwardLogQueryOptions<'_>, compact: bool) -> (String, Vec<Value>) {
     let mut filter = String::new();
     let mut params = Vec::new();
     // (clause, bound text values); clause order must match parameter order.
@@ -11569,33 +11619,50 @@ fn forward_log_filter(options: &ForwardLogQueryOptions<'_>) -> (String, Vec<Valu
     let mut clauses: Vec<(String, Vec<&str>)> = Vec::new();
     // Missing prices are the common success case. The logs page presents
     // `success_unpriced` as success, so that filter has to include both.
+    let equals = |column: &str| {
+        if compact {
+            format!("{column}_ref = (SELECT id FROM log_strings WHERE value=?)")
+        } else {
+            format!("{column} = ?")
+        }
+    };
     if let Some(status) = options.status {
         if status == "success" {
             clauses.push((
-                "status IN ('success', 'success_unpriced')".to_string(),
+                if compact { "status_ref IN (SELECT id FROM log_strings WHERE value IN ('success','success_unpriced'))".to_string() }
+                else { "status IN ('success', 'success_unpriced')".to_string() },
                 Vec::new(),
             ));
         } else {
-            clauses.push(("status = ?".to_string(), vec![status]));
+            clauses.push((equals("status"), vec![status]));
         }
     }
     clauses.extend(
         [
-            ("account_id = ?", options.account_id),
-            ("provider_id = ?", options.provider_id),
-            ("route_account_id = ?", options.route_account_id),
-            ("credential_account_id = ?", options.credential_account_id),
+            ("account_id", options.account_id),
+            ("provider_id", options.provider_id),
+            ("route_account_id", options.route_account_id),
+            ("credential_account_id", options.credential_account_id),
         ]
         .into_iter()
-        .filter_map(|(clause, value)| value.map(|value| (clause.to_string(), vec![value]))),
+        .filter_map(|(column, value)| value.map(|value| (equals(column), vec![value]))),
     );
     // Exact-match any stored identity so alias/upstream/legacy rows stay
     // filterable. Bind the same value once per column; OR stays inside this
     // predicate so other filters still AND and a row never duplicates.
     if let Some(model) = options.model.filter(|value| !value.is_empty()) {
         clauses.push((
-            "(model = ? OR requested_model = ? OR resolved_alias = ? OR upstream_model = ?)"
-                .to_string(),
+            format!(
+                "({})",
+                [
+                    "model",
+                    "requested_model",
+                    "resolved_alias",
+                    "upstream_model"
+                ]
+                .map(equals)
+                .join(" OR ")
+            ),
             vec![model, model, model, model],
         ));
     }
@@ -11612,7 +11679,7 @@ fn forward_log_filter(options: &ForwardLogQueryOptions<'_>) -> (String, Vec<Valu
         Some(UNATTRIBUTED_KEY_FILTER) => {
             clauses.push(("client_key_id IS NULL".to_string(), Vec::new()));
         }
-        Some(id) => clauses.push(("client_key_id = ?".to_string(), vec![id])),
+        Some(id) => clauses.push((equals("client_key_id"), vec![id])),
         None => {}
     }
     for (clause, values) in clauses {

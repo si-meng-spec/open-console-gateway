@@ -75,6 +75,39 @@ fn all_query() -> NormalizedUsageQuery {
 }
 
 #[test]
+fn compact_logs_keep_usage_periods_names_and_unattributed_keys() {
+    let mut fixture = Fixture::new();
+    for (id, day, key) in [
+        ("old", 11, Some(("01", "Zulu"))),
+        ("new", 20, Some(("01", "Alpha"))),
+        ("anon", 21, None),
+    ] {
+        fixture.insert(
+            &format!("2026-12-{day}T10:00:00+08:00"),
+            id,
+            key,
+            "0001",
+            "success",
+            10,
+            20,
+            5,
+            Some(15),
+        );
+    }
+    let mut query = all_query();
+    query.range = UsageRange::Days7;
+    let snapshot = |db: &Database| {
+        serde_json::to_value(query_usage_page(db, fixed_now(), &query).unwrap()).unwrap()
+    };
+    let expected = snapshot(fixture.db());
+    fixture.db.take();
+    let cipher = crate::crypto::StaticKeyCipher::new("usage-compact-test");
+    Database::compact_logs(&fixture.dir, &cipher).unwrap();
+    fixture.db = Some(Database::open(fixture.dir.clone()).unwrap());
+    assert_eq!(snapshot(fixture.db()), expected);
+}
+
+#[test]
 fn all_range_aggregates_tokens_peak_windows_holidays_and_models() {
     let fixture = Fixture::new();
     fixture.insert(

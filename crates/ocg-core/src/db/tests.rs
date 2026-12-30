@@ -11014,7 +11014,7 @@ fn v22_to_v23_creates_one_usable_rollback_backup_and_contract_tables() {
 fn newer_unsupported_schema_is_rejected_without_writes() {
     let dir = temp_data_dir("schema-too-new");
     let db = Database::open(dir.clone()).unwrap();
-    let too_new = CURRENT_SCHEMA_VERSION + 1;
+    let too_new = MAX_SUPPORTED_SCHEMA_VERSION + 1;
     db.conn
         .execute_batch(&format!(
             "DELETE FROM schema_version;
@@ -17782,6 +17782,178 @@ fn log_ledger_key_candidates_use_facets_and_count_matching_groups() {
     assert!(missing.items.is_empty());
     drop(db);
     fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn log_ledger_compact_roundtrip_preserves_snapshots_and_syncs_new_writes() {
+    let dir = temp_data_dir("log-compact-roundtrip");
+    let db = Database::open(dir.clone()).unwrap();
+    let cipher = StaticKeyCipher::new("test-log-compression");
+    let mut seed = AttemptSeed::new(Some("id-b"), 1, "2026-08-02T01:00:00Z");
+    seed.model = "001".into();
+    seed.account_id = "00012".into();
+    seed.client_key_id = Some("k1".into());
+    seed.client_key_name = Some("Original".into());
+    seed.requested_model = Some("alias".into());
+    seed.prompt_tokens = 71;
+    let id = insert_attempt(&db, &seed);
+    let legacy_id = insert_attempt(&db, &AttemptSeed::new(None, 1, "2026-08-02T01:00:00Z"));
+    db.conn.execute("UPDATE forward_logs SET credit_receipt_json='{}',cost_state='priced',cost=1.5 WHERE id=?1",[id]).unwrap();
+    db.conn
+        .execute(
+            "UPDATE sqlite_sequence SET seq=500 WHERE name='forward_logs'",
+            [],
+        )
+        .unwrap();
+    let query = RequestLogQuery {
+        key_id: Some("k1".into()),
+        model: Some("alias".into()),
+        ..Default::default()
+    };
+    let expected = db.query_request_logs(&query).unwrap();
+    assert_eq!(expected.total, 1);
+    assert!(Database::compact_logs(&dir, &cipher).is_err());
+    drop(db);
+
+    Database::compact_logs(&dir, &cipher).unwrap();
+    let backups = backup_paths_with_prefix(&dir, "data.sqlite.pre-v71.");
+    assert_eq!(backups.len(), 1);
+    let backup =
+        Connection::open_with_flags(&backups[0], OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
+    assert_eq!(schema_version_on(&backup).unwrap(), 70);
+    drop(backup);
+    let db = Database::open(dir.clone()).unwrap();
+    assert_eq!(schema_version_on(&db.conn).unwrap(), 71);
+    let page = db.query_request_logs(&query).unwrap();
+    assert_eq!(page.total, 1);
+    assert_eq!(page.items[0].model, "001");
+    assert_eq!(page.items[0].client_key_name.as_deref(), Some("Original"));
+    assert_eq!(page.summary.prompt_tokens, 71);
+    let raw = db
+        .query_forward_logs(ForwardLogQueryOptions {
+            limit: 20,
+            offset: 0,
+            model: Some("alias"),
+            account_id: Some("00012"),
+            key_id: Some("k1"),
+            status: None,
+            provider_id: None,
+            route_account_id: None,
+            credential_account_id: None,
+            request_id: None,
+            start_time: None,
+            end_time: None,
+            sort_by: Some("model"),
+            sort_order: None,
+        })
+        .unwrap();
+    assert_eq!(raw.items.len(), 1);
+    assert_eq!(raw.items[0].account_id, "00012");
+    assert_eq!(raw.summary.cost, Some(1.5));
+    assert_eq!(
+        db.conn
+            .query_row(
+                "SELECT credit_receipt_json FROM forward_logs WHERE id=?1",
+                [id],
+                |r| r.get::<_, String>(0)
+            )
+            .unwrap(),
+        "{}"
+    );
+    let attempts = request_logs::query_request_attempts_on(&db.conn, "request:id-b").unwrap();
+    assert_eq!(
+        attempts[0].attribution.requested_model.as_deref(),
+        Some("alias")
+    );
+    assert_eq!(
+        request_logs::query_request_attempts_on(&db.conn, &format!("legacy:{legacy_id}"))
+            .unwrap()
+            .len(),
+        1
+    );
+    assert!(
+        db.list_forward_log_models()
+            .unwrap()
+            .contains(&"001".to_string())
+    );
+    assert!(
+        db.explain_request_logs(&RequestLogQuery {
+            key_id: Some("k1".into()),
+            ..Default::default()
+        })
+        .unwrap()
+        .contains("idx_request_log_facets_key")
+    );
+    seed.client_key_name = Some("Renamed".into());
+    seed.status = "streaming".into();
+    seed.attempt = Some(2);
+    let second = insert_attempt(&db, &seed);
+    assert_eq!(second, 501);
+    assert_eq!(db.list_forward_log_keys().unwrap()[0].name, "Renamed");
+    let pg = db.query_request_logs(&query).unwrap();
+    assert_eq!(pg.items[0].recorded_row_count, 2);
+    assert_eq!(pg.summary.prompt_tokens, 142);
+    assert_eq!(pg.items[0].status, "streaming");
+    db.conn.execute("UPDATE forward_logs SET status='success_unpriced',request_id='id-a',prompt_tokens=1 WHERE id=?1",[second]).unwrap();
+    let pg = db.query_request_logs(&query).unwrap();
+    assert_eq!(pg.total, 2);
+    assert_eq!(pg.items[0].request_key, "request:id-a");
+    assert_eq!(pg.items[0].status, "success");
+    assert_eq!(pg.items[1].client_key_name.as_deref(), Some("Original"));
+    db.conn
+        .execute("DELETE FROM forward_logs WHERE id=?1", [id])
+        .unwrap();
+    assert_eq!(
+        db.query_request_logs(&query).unwrap().summary.prompt_tokens,
+        1
+    );
+    assert_eq!(
+        db.conn
+            .query_row(
+                "SELECT count(*) FROM request_log_groups WHERE value='request:id-b'",
+                [],
+                |r| r.get::<_, i64>(0)
+            )
+            .unwrap(),
+        0
+    );
+    drop(db);
+    Database::compact_logs(&dir, &cipher).unwrap();
+    assert_eq!(
+        backup_paths_with_prefix(&dir, "data.sqlite.pre-v71.").len(),
+        1
+    );
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn log_ledger_compact_unexpected_columns_roll_back_before_swap() {
+    let dir = temp_data_dir("log-compact-rollback");
+    let db = Database::open(dir.clone()).unwrap();
+    db.conn
+        .execute(
+            "ALTER TABLE request_log_attempt_facets ADD COLUMN extension TEXT",
+            [],
+        )
+        .unwrap();
+    insert_attempt(
+        &db,
+        &AttemptSeed::new(Some("test"), 1, "2026-08-01T00:00:00Z"),
+    );
+    drop(db);
+    let cipher = StaticKeyCipher::new("test-log-rollback");
+    assert!(Database::compact_logs(&dir, &cipher).is_err());
+    let db = Database::open(dir.clone()).unwrap();
+    assert_eq!(schema_version_on(&db.conn).unwrap(), 70);
+    assert!(!compact_logs::active(&db.conn).unwrap());
+    assert_eq!(
+        db.query_request_logs(&RequestLogQuery::default())
+            .unwrap()
+            .total,
+        1
+    );
+    drop(db);
+    std::fs::remove_dir_all(dir).unwrap();
 }
 
 #[test]

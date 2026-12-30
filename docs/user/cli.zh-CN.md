@@ -6,7 +6,9 @@ CLI 是同一个 `ocg-core` 进程的无头宿主。下载对应平台压缩包�
 
 CLI 数据目录默认 `~/.ocg-mgr-cli`，所有平台一致，可用 `--data-dir <path>` 覆盖。混淆密钥默认放在 `<data-dir>/.encryption-key`，也可用 `--encryption-key <key>` 参数或 `OCG_MANAGER_ENCRYPTION_KEY` 环境变量覆盖。
 
-CLI 提供 `serve`、`key`、`status` 和 `skill sync`。请运行当前可执行文件及相关子命令的 `--help` 查看该版本准确用法。`key add` 和 `key ping` 面向 OpenCode Go 账号；`key list` 与 `status` 会统计各 Provider 的 API Key 账号，`key remove/enable/disable` 可按 ID 修改其他 Provider 的账号。修改前应在面板确认 ID 的归属。面板 Key、Custom 目的地、按模型协议覆盖和模型目录都留在面板里操作。CLI 写入会直接 bump 该进程的 settings revision。
+CLI 提供 `serve`、`key`、`status`、`compact-logs` 和 `skill sync`。请运行当前可执行文件及相关子命令的 `--help` 查看该版本准确用法。`key add` 和 `key ping` 面向 OpenCode Go 账号。`key list` 与 `status` 会统计各 Provider 的 API Key 账号，`key remove/enable/disable` 可按 ID 修改其他 Provider 的账号。修改前应在面板确认 ID 的归属。面板 Key、Custom 目的地、按模型协议覆盖和模型目录都留在面板里操作。CLI 写入会直接更新该进程的 settings revision。
+
+要压缩 schema 70 的历史日志，先停止使用该数据目录的所有宿主，使用原加密密钥运行 `ocg-manager-cli --data-dir <路径> compact-logs`。请为备份、临时表和 SQLite 文件重建预留空间。命令保留历史记录并将存储升级到 schema 71。普通启动会保留 schema 70。请妥善保管 pre-v71 备份和匹配的密钥，回退到旧版时需要恢复备份。详见[迁移说明](../maintainer/storage-migration.zh-CN.md)。
 
 `serve` 和 `status` 默认隐藏主 Gateway Key。需要查看时，可由本人在私有终端执行 `status --show-key`；不要把输出粘贴到 agent 对话或共享日志。旧式 `key add` 会把上游 Key（及可选密码）放进进程参数，也可能留在 shell 历史中；由 agent 协助时请在本机面板录入凭据。`--encryption-key <key>` 也有同样问题；新安装通常使用数据目录里自动生成的密钥文件即可。
 

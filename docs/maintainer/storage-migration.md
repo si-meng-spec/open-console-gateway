@@ -4,6 +4,14 @@
 
 Operator contract for upgrades, backups, and rollback. Schema details are in [Persistence](state-and-lifecycle.md#persistence).
 
+## Schema v71 — optional log compaction
+
+Normal opens upgrade through v70. The offline CLI command `compact-logs` requires exclusive access, schema 70 and the matching host cipher. Before conversion it creates a verified `data.sqlite.pre-v71.<timestamp>.bak` and SHA-256 sidecar. Keep both files with the original encryption key for rollback. The backup is separate from the compact database and still takes disk space.
+
+One transaction rebuilds the three log tables, retaining row IDs, the autoincrement watermark, historical names and receipts. Sixteen fields share `log_strings`. Both projections reference `request_log_groups` by integer. Use `forward_log_text` and `request_log_header_text` for decoded reads. Writers bind text to `forward_logs`. Synchronous triggers intern the strings, refresh both groups on an ID change and remove unreferenced group mappings. The V4 response format is unchanged.
+
+SQLite reclaims space with `VACUUM` after commit. If that step fails, free disk space and rerun the command on v71. It skips conversion and backup creation. Older hosts reject v71. Stop all hosts and restore the verified snapshot and its matching key before opening an older build.
+
 ## Schema v70 — account billing period
 
 v70 additively adds `billing_period TEXT NOT NULL DEFAULT 'monthly'` to `credentials` (and to a leftover legacy `accounts` table when present) and writes schema version 70. It accepts schema v69, is idempotent on reopen, and creates no backup snapshot because existing rows default to monthly. Values are `monthly` or `yearly`; expiry derives from the purchase date plus one or twelve natural months, while the monthly quota reset remains independent (provider reset minutes when supplied, otherwise the rolling monthly purchase-day anchor). Portable account payloads carry the optional billing period so export and import round-trip it; older backups omit it and import as monthly.

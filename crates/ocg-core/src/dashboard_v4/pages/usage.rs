@@ -422,15 +422,24 @@ fn aggregate_request_rows(
     bucket_seconds: i64,
     bucket_count: usize,
 ) -> anyhow::Result<HashMap<String, KeyAccumulator>> {
-    let sql = "SELECT CAST(strftime('%s', h.timestamp) AS INTEGER),
-                      h.client_key_id, h.client_key_name, h.model,
+    let identity = if crate::db::compact_logs::active(conn)? {
+        "(SELECT value FROM log_strings WHERE id=h.client_key_id),
+         (SELECT value FROM log_strings WHERE id=h.client_key_name),
+         (SELECT value FROM log_strings WHERE id=h.model)"
+    } else {
+        "h.client_key_id, h.client_key_name, h.model"
+    };
+    let sql = format!(
+        "SELECT CAST(strftime('%s', h.timestamp) AS INTEGER),
+                      {identity},
                       CASE WHEN h.logical_status = 'success' THEN 1 ELSE 0 END,
                       COALESCE(h.prompt_tokens, 0), COALESCE(h.completion_tokens, 0),
                       COALESCE(h.cached_tokens, 0), h.duration_ms
                FROM request_log_headers h INDEXED BY sqlite_autoindex_request_log_headers_1
                WHERE julianday(h.timestamp) >= julianday(?1)
-                 AND julianday(h.timestamp) < julianday(?2)";
-    let mut stmt = conn.prepare(sql)?;
+                 AND julianday(h.timestamp) < julianday(?2)"
+    );
+    let mut stmt = conn.prepare(&sql)?;
     let rows = stmt.query_map(params![start_iso, end_iso], |row| {
         Ok((
             row.get::<_, Option<i64>>(0)?,
@@ -517,14 +526,21 @@ fn aggregate_previous_rows(
     start_iso: &str,
     end_iso: &str,
 ) -> anyhow::Result<HashMap<String, PreviousAccumulator>> {
-    let sql = "SELECT CAST(strftime('%s', h.timestamp) AS INTEGER), h.client_key_id,
+    let key = if crate::db::compact_logs::active(conn)? {
+        "(SELECT value FROM log_strings WHERE id=h.client_key_id)"
+    } else {
+        "h.client_key_id"
+    };
+    let sql = format!(
+        "SELECT CAST(strftime('%s', h.timestamp) AS INTEGER), {key},
                       CASE WHEN h.logical_status = 'success' THEN 1 ELSE 0 END,
                       COALESCE(h.prompt_tokens, 0), COALESCE(h.completion_tokens, 0),
                       COALESCE(h.cached_tokens, 0), h.duration_ms
                FROM request_log_headers h INDEXED BY sqlite_autoindex_request_log_headers_1
                WHERE julianday(h.timestamp) >= julianday(?1)
-                 AND julianday(h.timestamp) < julianday(?2)";
-    let mut stmt = conn.prepare(sql)?;
+                 AND julianday(h.timestamp) < julianday(?2)"
+    );
+    let mut stmt = conn.prepare(&sql)?;
     let rows = stmt.query_map(params![start_iso, end_iso], |row| {
         Ok((
             row.get::<_, Option<i64>>(0)?,
@@ -732,12 +748,21 @@ fn query_usage_page(
     let mut options: Vec<UsageKeyOption> = Vec::new();
     let mut has_unattributed = false;
     {
-        let mut stmt = conn.prepare(
+        let mut stmt = conn.prepare(if crate::db::compact_logs::active(conn)? {
+            "WITH pairs AS MATERIALIZED (
+                SELECT DISTINCT client_key_id, client_key_name FROM request_log_headers
+             )
+             SELECT COALESCE(k.value, ''), COALESCE(MAX(NULLIF(n.value, '')), '')
+             FROM pairs h
+             LEFT JOIN log_strings k ON k.id=h.client_key_id
+             LEFT JOIN log_strings n ON n.id=h.client_key_name
+             GROUP BY 1 ORDER BY 2 ASC, 1 ASC"
+        } else {
             "SELECT COALESCE(h.client_key_id, ''), COALESCE(MAX(NULLIF(h.client_key_name, '')), '')
              FROM request_log_headers h
              GROUP BY 1
-             ORDER BY 2 ASC, 1 ASC",
-        )?;
+             ORDER BY 2 ASC, 1 ASC"
+        })?;
         let rows = stmt.query_map([], |row| {
             Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
         })?;

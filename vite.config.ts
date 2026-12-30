@@ -27,6 +27,18 @@ export default defineConfig({
     port: Number(process.env.OCG_VITE_PORT) || 30001,
     strictPort: true,
     host: "127.0.0.1",
+    // Watch exclusions do not prevent HTTP file reads. Keep Vite's defaults
+    // and protect local SQLite files, their backups and host key material.
+    fs: {
+      deny: [
+        ".env",
+        ".env.*",
+        "*.{crt,pem}",
+        ".encryption-key",
+        "*.sqlite*",
+        "**/.artifacts/**",
+      ],
+    },
     proxy: {
       "/dashboard/api": {
         target: `http://127.0.0.1:${gatewayPort}`,

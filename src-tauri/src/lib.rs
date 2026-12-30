@@ -28,7 +28,10 @@ pub fn run() {
     ocg_core::process_log::init();
     ocg_core::cpa_runtime::host::run_internal_supervisor_if_requested();
     if let Some(found) = newer_schema_version() {
-        if startup_ui::prompt_update_for_newer_schema(found, ocg_core::db::CURRENT_SCHEMA_VERSION) {
+        if startup_ui::prompt_update_for_newer_schema(
+            found,
+            ocg_core::db::MAX_SUPPORTED_SCHEMA_VERSION,
+        ) {
             updater::run_standalone_update(&data_dir());
         }
         return;
@@ -135,7 +138,7 @@ fn newer_schema_version() -> Option<i32> {
         return None;
     }
     match ocg_core::db::peek_schema_version(&data_dir()) {
-        Ok(Some(found)) if found > ocg_core::db::CURRENT_SCHEMA_VERSION => Some(found),
+        Ok(Some(found)) if found > ocg_core::db::MAX_SUPPORTED_SCHEMA_VERSION => Some(found),
         Ok(_) => None,
         Err(error) => {
             tracing::warn!("failed to probe the database schema version: {error:#}");

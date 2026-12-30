@@ -120,6 +120,8 @@ fn source_fingerprint(db: &crate::db::Database) -> Result<u64, V3ApiError> {
                     // fail. Their content only mirrors skipped log telemetry.
                     | "request_log_headers"
                     | "request_log_attempt_facets"
+                    | "log_strings"
+                    | "request_log_groups"
             )
         {
             continue;

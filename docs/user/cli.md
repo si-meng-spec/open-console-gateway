@@ -13,7 +13,7 @@ it with `--data-dir <path>`. The obfuscation secret lives at
 `<data-dir>/.encryption-key` by default, or set it with `--encryption-key <key>`
 or `OCG_MANAGER_ENCRYPTION_KEY`.
 
-The CLI has `serve`, `key`, `status`, and `skill sync`. Run the installed
+The CLI has `serve`, `key`, `status`, `compact-logs`, and `skill sync`. Run the installed
 binary's `--help` and each subcommand's `--help` for its exact version.
 `key add` and `key ping` target OpenCode Go accounts. `key list` and `status` count
 API-key accounts across Providers; `key remove/enable/disable` act on an
@@ -21,6 +21,14 @@ account ID even for other Providers. Confirm its Provider in the dashboard
 before changing it. Dashboard Keys, Custom destinations, per-model protocol
 overrides, and catalogs stay on the dashboard. CLI writes bump that process's
 settings revision directly.
+
+To compact a schema 70 log history, stop every host using the data directory
+and run `ocg-manager-cli --data-dir <path> compact-logs` with the usual
+encryption key. Leave space for a backup, temporary tables and SQLite's
+file rebuild. The command preserves the log history and upgrades storage to
+schema 71. Ordinary startup keeps schema 70 unchanged. Keep the pre-v71
+backup and matching key together. Older versions require a restore.
+See [the migration guide](../maintainer/storage-migration.md).
 
 `serve` and `status` hide the primary Gateway Key by default. When you need its
 value, run `status --show-key` in a private terminal. Do not paste that output

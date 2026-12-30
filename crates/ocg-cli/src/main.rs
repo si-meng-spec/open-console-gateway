@@ -63,6 +63,8 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Commands {
+    /// Compact a stopped v70 database's logs (verified backup, schema v71, VACUUM)
+    CompactLogs,
     /// Start the gateway server and, in native releases, sync the Codex skill
     #[command(
         after_long_help = "The default listener is 127.0.0.1:9042. --port saves the port in SQLite. Keep dist/ beside the executable for the dashboard. A non-loopback --host requires dashboard administrator login; plan authentication, TLS, and network access before exposing it. Native release builds sync the bundled Codex skill when serve starts; the Docker build does not install it on the host."
@@ -195,6 +197,11 @@ async fn run_cli() -> Result<()> {
     let cipher = resolve_cipher(&data_dir, cli.encryption_key)?;
 
     match cli.command {
+        Commands::CompactLogs => {
+            let (before, after) = Database::compact_logs(&data_dir, cipher.as_ref())?;
+            println!("Log compaction complete. Database bytes {before} -> {after}");
+            Ok(())
+        }
         Commands::Serve {
             host,
             port,

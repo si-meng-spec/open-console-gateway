@@ -48,6 +48,10 @@ impl DatabaseOpenGuard {
         })
     }
 
+    pub(super) fn is_exclusive(&self) -> bool {
+        self.exclusive
+    }
+
     #[cfg(test)]
     pub(super) fn can_recover_pending(&self) -> bool {
         self.exclusive

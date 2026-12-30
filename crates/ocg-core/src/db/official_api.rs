@@ -85,11 +85,12 @@ impl Database {
         since: DateTime<Utc>,
         until: DateTime<Utc>,
     ) -> Result<(Vec<OfficialSpend>, u64)> {
-        let mut stmt=self.conn.prepare("SELECT native_cost_currency,SUM(native_cost_value),COUNT(*) FROM forward_logs
-            WHERE account_id=?1 AND provider_id=?2 AND julianday(timestamp)>=julianday(?3) AND julianday(timestamp)<=julianday(?4)
+        let (source, account_filter) = super::compact_logs::by_account(&self.conn)?;
+        let mut stmt=self.conn.prepare(&format!("SELECT native_cost_currency,SUM(native_cost_value),COUNT(*) FROM {source}
+            WHERE {account_filter} AND provider_id=?2 AND julianday(timestamp)>=julianday(?3) AND julianday(timestamp)<=julianday(?4)
               AND status IN ('success','success_unpriced','success_no_usage') AND pricing_revision_id LIKE 'official-api:%'
               AND native_cost_value IS NOT NULL AND native_cost_currency IN ('CNY','USD')
-            GROUP BY native_cost_currency ORDER BY native_cost_currency")?;
+            GROUP BY native_cost_currency ORDER BY native_cost_currency"))?;
         let rows = stmt.query_map(
             params![
                 account.id,
@@ -106,10 +107,10 @@ impl Database {
             },
         )?;
         let spend = rows.collect::<rusqlite::Result<Vec<_>>>()?;
-        let unknown:u64=self.conn.query_row("SELECT COUNT(*) FROM forward_logs WHERE account_id=?1 AND provider_id=?2
+        let unknown:u64=self.conn.query_row(&format!("SELECT COUNT(*) FROM {source} WHERE {account_filter} AND provider_id=?2
             AND julianday(timestamp)>=julianday(?3) AND julianday(timestamp)<=julianday(?4)
             AND status IN ('success','success_unpriced','success_no_usage')
-            AND (pricing_revision_id IS NULL OR pricing_revision_id NOT LIKE 'official-api:%' OR native_cost_value IS NULL)",params![account.id,account.provider_id,since.to_rfc3339(),until.to_rfc3339()],|r|r.get(0))?;
+            AND (pricing_revision_id IS NULL OR pricing_revision_id NOT LIKE 'official-api:%' OR native_cost_value IS NULL)"),params![account.id,account.provider_id,since.to_rfc3339(),until.to_rfc3339()],|r|r.get(0))?;
         Ok((spend, unknown))
     }
 }

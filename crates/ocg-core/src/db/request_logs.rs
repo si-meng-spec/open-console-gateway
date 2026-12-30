@@ -14,8 +14,8 @@ use std::path::Path;
 use rusqlite::{Connection, Transaction, TransactionBehavior, params_from_iter, types::Value};
 
 use super::{
-    Database, PRE_V68_BACKUP_FILE_PREFIX, PRE_V69_BACKUP_FILE_PREFIX, create_pre_version_backup,
-    ensure_column, forward_log_from_row, schema_version_on,
+    Database, PRE_V68_BACKUP_FILE_PREFIX, PRE_V69_BACKUP_FILE_PREFIX, compact_logs,
+    create_pre_version_backup, ensure_column, forward_log_from_row, schema_version_on,
 };
 use crate::log_types::{
     LogReadError, RequestLog, RequestLogPage, RequestLogQuery, RequestLogSummary,
@@ -154,8 +154,7 @@ const ATTEMPT_SELECT: &str =
     client_key_id, client_key_name, route_account_id, provider_id,
     credential_account_id, raw_cost_usd, quota_debit, effective_paid_cost_usd,
     requested_model, resolved_alias, upstream_model,
-    native_cost_value, native_cost_unit, native_cost_currency
-    FROM forward_logs";
+    native_cost_value, native_cost_unit, native_cost_currency";
 
 const REQUEST_LOG_HEADER_COLUMNS: &str = "request_key, timestamp, logical_status, http_status,
     model, requested_model, resolved_alias, upstream_model, duration_ms, request_id, is_legacy,
@@ -228,7 +227,7 @@ const REQUEST_LOG_FACETS_BACKFILL_SQL: &str = "INSERT INTO request_log_attempt_f
            upstream_model
     FROM forward_logs";
 
-const REQUEST_LOG_CACHE_INDEXES: &str = r#"
+pub(super) const REQUEST_LOG_CACHE_INDEXES: &str = r#"
 CREATE INDEX idx_request_log_headers_time
     ON request_log_headers(timestamp DESC, request_key ASC);
 CREATE INDEX idx_request_log_headers_time_instant
@@ -310,7 +309,7 @@ FROM forward_logs
 WHERE request_group_key = __KEY__;
 "#;
 
-const REQUEST_LOG_CACHE_UPDATE_COLUMNS: &str =
+pub(super) const REQUEST_LOG_CACHE_UPDATE_COLUMNS: &str =
     "id, timestamp, model, account_id, account_name, status, http_status, prompt_tokens,
      completion_tokens, cached_tokens, request_id, attempt, error_source, error_stage,
      duration_ms, client_key_id, client_key_name, route_account_id, provider_id,
@@ -351,7 +350,7 @@ impl Database {
     #[cfg(test)]
     pub(crate) fn explain_request_logs(&self, query: &RequestLogQuery) -> anyhow::Result<String> {
         let query = normalize_request_query(query).map_err(|message| anyhow::anyhow!(message))?;
-        let plan = request_log_sql_plan(&query);
+        let plan = request_log_sql_plan(&query, compact_logs::active(&self.conn)?);
         let sql = format!("EXPLAIN QUERY PLAN\n{}", plan.items_sql());
         let mut params = plan.params;
         params.push(Value::Integer(query.limit));
@@ -412,42 +411,52 @@ impl IdentityFilter {
         placeholder
     }
 
-    fn bind(&mut self, predicate: &str, value: &str) {
-        let placeholder = self.next_placeholder();
+    fn bind(&mut self, predicate: &str, value: &str, compact: bool) {
+        let placeholder = self.identity_placeholder(compact);
         self.predicates.push(predicate.replace("{}", &placeholder));
         self.params.push(Value::Text(value.to_string()));
+    }
+
+    fn identity_placeholder(&mut self, compact: bool) -> String {
+        let param = self.next_placeholder();
+        if compact {
+            format!("(SELECT id FROM log_strings WHERE value = {param})")
+        } else {
+            param
+        }
     }
 }
 
 fn identity_filter(
     query: &crate::log_types::NormalizedRequestQuery,
     first_index: usize,
+    compact: bool,
 ) -> IdentityFilter {
     let mut filter = IdentityFilter::new(first_index);
     if let Some(value) = &query.request_id {
-        filter.bind("attempt.request_id = {}", value);
+        filter.bind("attempt.request_id = {}", value, false);
     }
     if let Some(value) = &query.provider_id {
-        filter.bind("attempt.provider_id = {}", value);
+        filter.bind("attempt.provider_id = {}", value, compact);
     }
     if let Some(value) = &query.account_id {
-        filter.bind("attempt.account_id = {}", value);
+        filter.bind("attempt.account_id = {}", value, compact);
     }
     if let Some(value) = &query.route_account_id {
-        filter.bind("attempt.route_account_id = {}", value);
+        filter.bind("attempt.route_account_id = {}", value, compact);
     }
     if let Some(value) = &query.credential_account_id {
-        filter.bind("attempt.credential_account_id = {}", value);
+        filter.bind("attempt.credential_account_id = {}", value, compact);
     }
     if query.unattributed_key {
         filter
             .predicates
             .push("attempt.client_key_id IS NULL".to_string());
     } else if let Some(value) = &query.key_id {
-        filter.bind("attempt.client_key_id = {}", value);
+        filter.bind("attempt.client_key_id = {}", value, compact);
     }
     if let Some(value) = &query.model {
-        let placeholder = filter.next_placeholder();
+        let placeholder = filter.identity_placeholder(compact);
         filter.predicates.push(format!(
             "(attempt.model = {placeholder} OR attempt.requested_model = {placeholder} OR attempt.resolved_alias = {placeholder} OR attempt.upstream_model = {placeholder})"
         ));
@@ -560,12 +569,19 @@ LIMIT ? OFFSET ?",
     }
 }
 
-fn request_log_sql_plan(query: &crate::log_types::NormalizedRequestQuery) -> RequestLogSqlPlan {
-    let identities = identity_filter(query, 4);
+fn request_log_sql_plan(
+    query: &crate::log_types::NormalizedRequestQuery,
+    compact: bool,
+) -> RequestLogSqlPlan {
+    let identities = identity_filter(query, 4, compact);
     let (prefix, source, identity_params) = if identities.predicates.is_empty() {
         (
             String::new(),
-            "FROM request_log_headers h",
+            if compact {
+                "FROM request_log_header_text h"
+            } else {
+                "FROM request_log_headers h"
+            },
             identities.params,
         )
     } else {
@@ -582,7 +598,11 @@ fn request_log_sql_plan(query: &crate::log_types::NormalizedRequestQuery) -> Req
         );
         (
             prefix,
-            "FROM candidates c JOIN request_log_headers h ON h.request_key = c.request_key",
+            if compact {
+                "FROM candidates c JOIN request_log_header_text h ON h.group_id = c.request_key"
+            } else {
+                "FROM candidates c JOIN request_log_headers h ON h.request_key = c.request_key"
+            },
             identities.params,
         )
     };
@@ -655,7 +675,7 @@ pub(crate) fn query_request_logs_on(
     query: &RequestLogQuery,
 ) -> std::result::Result<RequestLogPage, LogReadError> {
     let query = normalize_request_query(query).map_err(LogReadError::Invalid)?;
-    let plan = request_log_sql_plan(&query);
+    let plan = request_log_sql_plan(&query, compact_logs::active(conn)?);
     let summary_sql = plan.summary_sql();
     let item_sql = plan.items_sql();
     let params = plan.params;
@@ -693,9 +713,10 @@ pub(crate) fn query_request_attempts_on(
     request_key: &str,
 ) -> std::result::Result<Vec<RequestAttemptRecord>, LogReadError> {
     let request_key = parse_request_log_key(request_key).map_err(LogReadError::Invalid)?;
+    let source = compact_logs::raw_reader(conn)?;
     let mut stmt = conn
         .prepare(&format!(
-            "{ATTEMPT_SELECT}
+            "{ATTEMPT_SELECT} FROM {source}
              WHERE request_group_key = ?1
              ORDER BY COALESCE(attempt, -1) ASC, id ASC"
         ))
