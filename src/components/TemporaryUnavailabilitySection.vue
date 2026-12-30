@@ -236,7 +236,7 @@ onUnmounted(() => {
 
 <template>
   <section
-    class="rounded-lg border border-border bg-surface p-[22px] text-ink shadow-[var(--ocg-shadow-sm)]"
+    class="@container min-w-0 rounded-lg border border-border bg-surface p-[22px] text-ink shadow-[var(--ocg-shadow-sm)]"
     data-section="temporary-unavailability"
     :data-loaded="policyStore.loaded ? 'true' : 'false'"
     :data-loading="policyStore.loading ? 'true' : 'false'"
@@ -255,7 +255,7 @@ onUnmounted(() => {
       {{ t("加载中…") }}
     </div>
 
-    <div v-else class="grid gap-5" :data-loaded="policyStore.loaded ? 'true' : 'false'">
+    <div v-else class="grid grid-cols-1 gap-5" :data-loaded="policyStore.loaded ? 'true' : 'false'">
       <div
         v-if="policyStore.error"
         class="rounded-md border border-error px-3 py-2 text-[length:var(--ocg-font-sm)] text-error"
@@ -276,63 +276,77 @@ onUnmounted(() => {
       </div>
 
       <template v-if="policyStore.loaded || policyStore.configuration">
-        <div class="grid gap-2">
-          <label class="text-[length:var(--ocg-font-sm)]" for="temporary-policy-scope">{{ t("作用范围") }}</label>
-          <select
-            id="temporary-policy-scope"
-            :value="selectedDestinationId"
-            class="max-w-[28rem] rounded-sm border border-border bg-canvas px-2 py-1"
-            :disabled="policyStore.mutating"
-            @change="selectedDestinationId = ($event.target as HTMLSelectElement).value"
-          >
-            <option value="">{{ t("全局") }}</option>
-            <option v-for="destination in destinations" :key="destination.id" :value="destination.id">
-              {{ destination.name }}
-            </option>
-          </select>
+        <div class="grid grid-cols-1 items-start gap-[var(--ocg-space-lg)] @min-[640px]:grid-cols-2">
+          <div class="grid grid-cols-1 gap-2">
+            <label class="font-medium" for="temporary-policy-scope">{{ t("作用范围") }}</label>
+            <select
+              id="temporary-policy-scope"
+              :value="selectedDestinationId"
+              class="min-h-[34px] min-w-0 rounded-sm border border-border bg-canvas px-2 py-1"
+              :disabled="policyStore.mutating"
+              @change="selectedDestinationId = ($event.target as HTMLSelectElement).value"
+            >
+              <option value="">{{ t("全局") }}</option>
+              <option v-for="destination in destinations" :key="destination.id" :value="destination.id">
+                {{ destination.name }}
+              </option>
+            </select>
+          </div>
+          <fieldset class="m-0 min-w-0 border-0 p-0">
+            <legend class="mb-2 px-0 font-medium">{{ t("内置 GOAT 额度拒绝") }}</legend>
+            <div class="flex min-h-[34px] flex-wrap items-center justify-between gap-2">
+              <label class="flex items-center gap-2 text-[length:var(--ocg-font-sm)]">
+                <input
+                  type="checkbox"
+                  data-action="toggle-builtin"
+                  :checked="builtinEnabled"
+                  :disabled="policyStore.mutating || !builtin?.applicable"
+                  :data-applicable="builtin?.applicable ? 'true' : 'false'"
+                  @change="toggleBuiltin(($event.target as HTMLInputElement).checked)"
+                >
+                {{ goatLabel.kind === "key" ? t(goatLabel.key) : goatLabel.id }}
+                <span class="text-muted">{{ builtinEnabled ? t("已启用") : t("已禁用") }}</span>
+              </label>
+              <button
+                v-if="builtinOverridden"
+                type="button"
+                class="rounded-sm border border-border bg-canvas px-2 py-1 text-[length:var(--ocg-font-sm)]"
+                data-action="restore-inheritance"
+                :disabled="policyStore.mutating"
+                @click="restoreBuiltinInheritance"
+              >
+                {{ t("恢复继承") }}
+              </button>
+            </div>
+            <p class="mt-1 mb-0 text-[length:var(--ocg-font-xs)] text-subtle">{{ t(TEMPORARY_POLICY_HINT_KEYS.builtin_sealed) }}</p>
+          </fieldset>
         </div>
 
-        <fieldset class="m-0 grid gap-2 border-0 p-0">
-          <legend class="px-0 text-[length:var(--ocg-font-sm)] font-medium">{{ t("内置 GOAT 额度拒绝") }}</legend>
-          <p class="m-0 text-[length:var(--ocg-font-xs)] text-subtle">{{ t(TEMPORARY_POLICY_HINT_KEYS.builtin_sealed) }}</p>
-          <label class="flex items-center gap-2 text-[length:var(--ocg-font-sm)]">
-            <input
-              type="checkbox"
-              data-action="toggle-builtin"
-              :checked="builtinEnabled"
-              :disabled="policyStore.mutating || !builtin?.applicable"
-              :data-applicable="builtin?.applicable ? 'true' : 'false'"
-              @change="toggleBuiltin(($event.target as HTMLInputElement).checked)"
+        <section class="grid grid-cols-1 gap-4 border-t border-divider pt-5" aria-labelledby="temporary-policy-custom-title">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 id="temporary-policy-custom-title" class="m-0 text-[length:var(--ocg-font-md)] font-medium">{{ t("自定义规则") }}</h3>
+              <p class="mt-1 mb-0 text-[length:var(--ocg-font-xs)] text-subtle">{{ t(TEMPORARY_POLICY_HINT_KEYS.matcher) }}</p>
+            </div>
+            <button
+              type="button"
+              class="rounded-sm border border-border bg-canvas px-2 py-1 text-[length:var(--ocg-font-sm)]"
+              data-action="add-custom-rule"
+              :disabled="policyStore.mutating"
+              @click="beginCreate"
             >
-            {{ goatLabel.kind === "key" ? t(goatLabel.key) : goatLabel.id }}
-            <span class="text-muted">{{ builtinEnabled ? t("已启用") : t("已禁用") }}</span>
-          </label>
-          <button
-            v-if="builtinOverridden"
-            type="button"
-            class="w-fit rounded-sm border border-border bg-canvas px-2 py-1 text-[length:var(--ocg-font-sm)]"
-            data-action="restore-inheritance"
-            :disabled="policyStore.mutating"
-            @click="restoreBuiltinInheritance"
-          >
-            {{ t("恢复继承") }}
-          </button>
-        </fieldset>
-
-        <section class="grid gap-3" aria-labelledby="temporary-policy-custom-title">
-          <div>
-            <h3 id="temporary-policy-custom-title" class="m-0 text-[length:var(--ocg-font-md)] font-medium">{{ t("自定义规则") }}</h3>
-            <p class="mt-1 mb-0 text-[length:var(--ocg-font-xs)] text-subtle">{{ t(TEMPORARY_POLICY_HINT_KEYS.matcher) }}</p>
+              {{ t("添加自定义规则") }}
+            </button>
           </div>
 
           <ul v-if="customRows.length > 0" class="m-0 grid list-none gap-2 p-0" :data-custom-count="customRows.length">
             <li
               v-for="row in customRows"
               :key="`${row.origin}-${row.rule.id}`"
-              class="grid gap-1 rounded-md border border-border bg-canvas px-3 py-2"
+              class="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border bg-canvas px-3 py-2"
             >
               <div class="flex flex-wrap items-center gap-2 text-[length:var(--ocg-font-sm)]">
-                <code>{{ row.rule.id }}</code>
+                <code class="[overflow-wrap:anywhere]">{{ row.rule.id }}</code>
                 <span>{{ t(TEMPORARY_POLICY_SCOPE_KEYS[row.rule.scope]) }}</span>
                 <span>{{ row.rule.enabled ? t("已启用") : t("已禁用") }}</span>
                 <span v-if="row.origin === 'inherited'" class="text-muted">{{ t("继承自全局") }}</span>
@@ -372,126 +386,119 @@ onUnmounted(() => {
             </li>
           </ul>
 
-          <form class="grid max-w-[40rem] gap-3" data-action="custom-rule-form" @submit.prevent="submitCustomRule">
-            <div class="flex flex-wrap gap-2">
-              <button
-                type="button"
-                class="rounded-sm border border-border bg-canvas px-2 py-1 text-[length:var(--ocg-font-sm)]"
-                data-action="add-custom-rule"
-                :disabled="policyStore.mutating"
-                @click="beginCreate"
-              >
-                {{ t("添加自定义规则") }}
-              </button>
-            </div>
-            <label class="grid gap-1 text-[length:var(--ocg-font-sm)]">
+          <form class="grid grid-cols-1 items-start gap-[var(--ocg-space-lg)] @min-[640px]:grid-cols-2" data-action="custom-rule-form" @submit.prevent="submitCustomRule">
+            <label class="grid grid-cols-1 gap-1 text-[length:var(--ocg-font-sm)]">
               {{ t("规则标识") }}
               <input
                 :value="draft.id"
-                class="rounded-sm border border-border bg-canvas px-2 py-1 font-mono"
+                class="min-h-[34px] min-w-0 rounded-sm border border-border bg-canvas px-2 py-1 font-mono"
                 :disabled="policyStore.mutating || editingId !== null"
                 @input="draft.id = ($event.target as HTMLInputElement).value"
               >
             </label>
-            <label class="flex items-center gap-2 text-[length:var(--ocg-font-sm)]">
-              <input
-                type="checkbox"
-                :checked="draft.enabled"
-                :disabled="policyStore.mutating"
-                @change="draft.enabled = ($event.target as HTMLInputElement).checked"
-              >
-              {{ draft.enabled ? t("已启用") : t("已禁用") }}
-            </label>
-            <label class="grid gap-1 text-[length:var(--ocg-font-sm)]">
-              {{ t("范围") }}
-              <select
-                :value="draft.scope"
-                class="rounded-sm border border-border bg-canvas px-2 py-1"
-                :disabled="policyStore.mutating"
-                @change="draft.scope = ($event.target as HTMLSelectElement).value as typeof draft.scope"
-              >
-                <option value="credential">{{ t(TEMPORARY_POLICY_SCOPE_KEYS.credential) }}</option>
-                <option value="credential_model">{{ t(TEMPORARY_POLICY_SCOPE_KEYS.credential_model) }}</option>
-              </select>
-            </label>
-            <label class="grid gap-1 text-[length:var(--ocg-font-sm)]">
-              {{ t("状态码（400–599）") }}
-              <input
-                :value="draft.statusCodes"
-                class="rounded-sm border border-border bg-canvas px-2 py-1 font-mono"
-                :disabled="policyStore.mutating"
-                @input="draft.statusCodes = ($event.target as HTMLInputElement).value"
-              >
-            </label>
-            <label class="grid gap-1 text-[length:var(--ocg-font-sm)]">
+            <div class="grid grid-cols-1 items-end gap-[var(--ocg-space-lg)] @min-[400px]:grid-cols-2">
+              <label class="grid grid-cols-1 gap-1 text-[length:var(--ocg-font-sm)]">
+                {{ t("范围") }}
+                <select
+                  :value="draft.scope"
+                  class="min-h-[34px] min-w-0 rounded-sm border border-border bg-canvas px-2 py-1"
+                  :disabled="policyStore.mutating"
+                  @change="draft.scope = ($event.target as HTMLSelectElement).value as typeof draft.scope"
+                >
+                  <option value="credential">{{ t(TEMPORARY_POLICY_SCOPE_KEYS.credential) }}</option>
+                  <option value="credential_model">{{ t(TEMPORARY_POLICY_SCOPE_KEYS.credential_model) }}</option>
+                </select>
+              </label>
+              <label class="grid grid-cols-1 gap-1 text-[length:var(--ocg-font-sm)]">
+                {{ t("状态码（400–599）") }}
+                <input
+                  :value="draft.statusCodes"
+                  class="min-h-[34px] min-w-0 rounded-sm border border-border bg-canvas px-2 py-1 font-mono"
+                  :disabled="policyStore.mutating"
+                  @input="draft.statusCodes = ($event.target as HTMLInputElement).value"
+                >
+              </label>
+            </div>
+            <label class="grid grid-cols-1 gap-1 text-[length:var(--ocg-font-sm)]">
               {{ t("error.code") }}
               <textarea
                 :value="draft.errorCodes"
                 rows="2"
-                class="rounded-sm border border-border bg-canvas px-2 py-1 font-mono"
+                class="min-w-0 resize-y rounded-sm border border-border bg-canvas px-2 py-1 font-mono"
                 :disabled="policyStore.mutating"
                 @input="draft.errorCodes = ($event.target as HTMLTextAreaElement).value"
               />
             </label>
-            <label class="grid gap-1 text-[length:var(--ocg-font-sm)]">
+            <label class="grid grid-cols-1 gap-1 text-[length:var(--ocg-font-sm)]">
               {{ t("error.type") }}
               <textarea
                 :value="draft.errorTypes"
                 rows="2"
-                class="rounded-sm border border-border bg-canvas px-2 py-1 font-mono"
+                class="min-w-0 resize-y rounded-sm border border-border bg-canvas px-2 py-1 font-mono"
                 :disabled="policyStore.mutating"
                 @input="draft.errorTypes = ($event.target as HTMLTextAreaElement).value"
               />
             </label>
-            <label class="grid gap-1 text-[length:var(--ocg-font-sm)]">
+            <label class="grid grid-cols-1 gap-1 text-[length:var(--ocg-font-sm)]">
               {{ t("消息包含") }}
               <textarea
                 :value="draft.messageContains"
                 rows="2"
-                class="rounded-sm border border-border bg-canvas px-2 py-1"
+                class="min-w-0 resize-y rounded-sm border border-border bg-canvas px-2 py-1"
                 :disabled="policyStore.mutating"
                 @input="draft.messageContains = ($event.target as HTMLTextAreaElement).value"
               />
             </label>
-            <div class="grid grid-cols-2 gap-3">
-              <label class="grid gap-1 text-[length:var(--ocg-font-sm)]">
+            <div class="grid grid-cols-2 items-end gap-[var(--ocg-space-lg)]">
+              <label class="grid grid-cols-1 gap-1 text-[length:var(--ocg-font-sm)]">
                 {{ t("初始退避（秒）") }}
                 <input
                   :value="draft.initialSeconds"
                   inputmode="numeric"
-                  class="rounded-sm border border-border bg-canvas px-2 py-1 font-mono"
+                  class="min-h-[34px] min-w-0 rounded-sm border border-border bg-canvas px-2 py-1 font-mono"
                   :disabled="policyStore.mutating"
                   @input="draft.initialSeconds = ($event.target as HTMLInputElement).value"
                 >
               </label>
-              <label class="grid gap-1 text-[length:var(--ocg-font-sm)]">
+              <label class="grid grid-cols-1 gap-1 text-[length:var(--ocg-font-sm)]">
                 {{ t("最大退避（秒）") }}
                 <input
                   :value="draft.maxSeconds"
                   inputmode="numeric"
-                  class="rounded-sm border border-border bg-canvas px-2 py-1 font-mono"
+                  class="min-h-[34px] min-w-0 rounded-sm border border-border bg-canvas px-2 py-1 font-mono"
                   :disabled="policyStore.mutating"
                   @input="draft.maxSeconds = ($event.target as HTMLInputElement).value"
                 >
               </label>
             </div>
-            <p v-if="draftIssues.length > 0" class="m-0 text-[length:var(--ocg-font-sm)] text-error" role="alert" :data-issue-count="draftIssues.length">
+            <p v-if="draftIssues.length > 0" class="col-span-full m-0 text-[length:var(--ocg-font-sm)] text-error" role="alert" :data-issue-count="draftIssues.length">
               {{ issueText(draftIssues) }}
             </p>
-            <button
-              type="submit"
-              class="w-fit rounded-sm border border-primary bg-primary px-3 py-1 text-[length:var(--ocg-font-sm)] text-on-primary disabled:opacity-60"
-              data-action="save-custom-rule"
-              :disabled="policyStore.mutating"
-            >
-              {{ t("保存规则") }}
-            </button>
+            <div class="col-span-full flex flex-wrap items-center justify-end gap-[var(--ocg-space-lg)]">
+              <label class="flex items-center gap-2 text-[length:var(--ocg-font-sm)]">
+                <input
+                  type="checkbox"
+                  :checked="draft.enabled"
+                  :disabled="policyStore.mutating"
+                  @change="draft.enabled = ($event.target as HTMLInputElement).checked"
+                >
+                {{ draft.enabled ? t("已启用") : t("已禁用") }}
+              </label>
+              <button
+                type="submit"
+                class="min-h-[34px] rounded-sm border border-primary bg-primary px-3 py-1 text-[length:var(--ocg-font-sm)] text-on-primary disabled:opacity-60"
+                data-action="save-custom-rule"
+                :disabled="policyStore.mutating"
+              >
+                {{ t("保存规则") }}
+              </button>
+            </div>
           </form>
         </section>
       </template>
 
       <section
-        class="grid gap-3"
+        class="grid grid-cols-1 gap-3 border-t border-divider pt-5"
         aria-labelledby="temporary-policy-restrictions-title"
         :data-restrictions-loaded="policyStore.restrictionsLoaded ? 'true' : 'false'"
       >

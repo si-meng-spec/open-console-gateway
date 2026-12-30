@@ -182,7 +182,7 @@
             <template #unchecked>{{ t("关闭") }}</template>
           </n-switch>
         </section>
-        <section class="settings-subsection" aria-labelledby="request-timeout-title">
+        <section class="settings-subsection timeout-settings" aria-labelledby="request-timeout-title">
           <h3 id="request-timeout-title">{{ t("请求超时") }}</h3>
           <n-form-item :label="t('连接超时')">
             <div class="timeout-field">
@@ -1540,10 +1540,17 @@ onUnmounted(() => {
   gap: var(--ocg-space-md);
   margin-bottom: var(--ocg-space-md);
 }
+.timeout-settings {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 12rem));
+  align-items: end;
+  gap: var(--ocg-space-md) var(--ocg-space-xl);
+  padding-bottom: var(--ocg-space-xl);
+}
+.timeout-settings h3 {
+  grid-column: 1 / -1;
+}
 .timeout-field {
-  display: flex;
-  flex-direction: column;
-  gap: var(--ocg-space-xs);
   width: 100%;
 }
 .field-caption {
@@ -1659,6 +1666,12 @@ onUnmounted(() => {
   .settings-side,
   .downstream-grid {
     grid-template-columns: 1fr;
+  }
+}
+@media (max-width: 640px) {
+  .timeout-settings {
+    grid-template-columns: minmax(0, 20rem);
+    row-gap: var(--ocg-space-lg);
   }
 }
 </style>
